@@ -1,6 +1,6 @@
 import { Amplify } from 'aws-amplify';
 import {
-  confirmResetPassword, confirmSignUp, getCurrentUser, resendSignUpCode, resetPassword, signIn, signInWithRedirect, signOut, signUp,
+  confirmResetPassword, confirmSignUp, fetchUserAttributes, getCurrentUser, resendSignUpCode, resetPassword, signIn, signInWithRedirect, signOut, signUp,
 } from 'aws-amplify/auth';
 import 'aws-amplify/auth/enable-oauth-listener';
 import { Hub } from 'aws-amplify/utils';
@@ -16,6 +16,8 @@ const db = cloud ? generateClient().models : null;
 // --- Auth (Cognito): email is the username.
 export const auth = {
   current: () => getCurrentUser().catch(() => null),
+  // Email and (from Google) name of the logged-in user.
+  attributes: () => fetchUserAttributes().catch(() => ({})),
   signUp: (email, password) => signUp({ username: email, password, options: { userAttributes: { email } } }),
   confirm: (email, code) => confirmSignUp({ username: email, confirmationCode: code }),
   resend: (email) => resendSignUpCode({ username: email }),

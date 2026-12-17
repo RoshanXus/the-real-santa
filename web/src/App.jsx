@@ -1,12 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowLeftRight, BookOpen, Check, CheckCheck, Clock, CookingPot, EyeOff, Gift, Headphones, ImagePlus,
-  Lamp, Puzzle, Repeat, Search, Shirt, Trash2, Truck, Wind, X,
+  ArrowLeft, ArrowLeftRight, BookOpen, Check, CheckCheck, Clock, CookingPot, Eye, EyeOff, Gift, Headphones, ImagePlus,
+  Lamp, LogOut, Puzzle, Repeat, Search, Shirt, Trash2, Truck, Wind, X,
 } from 'lucide-react';
 import { CATEGORIES, CONDITIONS, items as sampleItems, users } from './data';
 import { communityActivity, findSwaps, wants as wantsItem } from './match';
 import { shrink } from './image';
-import HeroSnow from './HeroSnow';
+import Snow from './Snow';
+import Santa from './Santa';
 import { addGift, auth, authError, cloud, googleOn, load, onRedirect, removeGift, saveState } from './cloud';
 import { gsap, reducedMotion, richMotion, ScrollTrigger, scrollToEl, useGSAP, useLenis } from './motion';
 
@@ -46,6 +47,7 @@ export default function App() {
   const [deals, setDeals] = useStored('regift.deals', {}); // swaps you proposed: { [id]: { stage, gives } }
   const [account, setAccount] = useStored('regift.account', null); // { name, city }
   const [user, setUser] = useState(null); // Cognito user when signed in (cloud mode)
+  const [who, setWho] = useState({}); // that user's email and (via Google) name
   const [stateId, setStateId] = useState(null); // your UserState row in DynamoDB
   const [syncError, setSyncError] = useState('');
   const lastSaved = useRef('');
@@ -164,6 +166,7 @@ export default function App() {
     let loading = null;
     const start = (u) => {
       setUser(u);
+      auth.attributes().then(setWho);
       loading ??= hydrate().catch((e) => setSyncError(`Couldn't load your account: ${e.message}`));
     };
     // A failed Google login comes back as ?error_description=…; say so, then tidy the address bar.
@@ -193,12 +196,14 @@ export default function App() {
   }, [account, wants, requests, deals, stateId]);
   const onSignedIn = async (profile) => {
     setUser(await auth.current());
+    auth.attributes().then(setWho);
     await hydrate(profile);
     setNotice('');
   };
   const logOut = async () => {
     await auth.signOut();
     setUser(null);
+    setWho({});
     setStateId(null);
     setAccount(null);
     setMine([]);
@@ -219,7 +224,7 @@ export default function App() {
   const signedUp = cloud ? Boolean(user && account) : Boolean(account);
   const signUpView = (why) => (cloud && !user
     ? <CloudAuth notice={why} onSignedIn={onSignedIn} />
-    : <SignUp notice={cloud ? 'Last step: your name and city.' : why} onDone={(a) => { setAccount(a); setNotice(''); }} />);
+    : <SignUp notice={cloud ? null : why} suggest={{ name: who.name }} onDone={(a) => { setAccount(a); setNotice(''); }} />);
 
   const pendingScroll = useRef(null);
   const go = (v, target) => {
@@ -315,6 +320,7 @@ export default function App() {
 
   return (
     <>
+      <Snow />
       <nav className="nav">
         <div className="wrap nav-inner">
           <a href="#" className="logo">The Real Santa</a>
@@ -323,7 +329,6 @@ export default function App() {
       </nav>
 
       <header ref={hero} className="wrap hero">
-        <HeroSnow />
         <div className="hero-copy">
           <h1 className="hero-title" aria-label="Be the real Santa.">
             <span className="ln"><span>Be the</span></span>
@@ -360,7 +365,8 @@ export default function App() {
           : signUpView('Create your account to list a gift.'))}
         {view === 'account' && (signedUp ? (
           <Account account={account} setAccount={setAccount} wants={wants} setWants={setWants} dropWant={dropWant}
-            email={user?.signInDetails?.loginId} onLogOut={cloud ? logOut : null}>
+            email={user?.signInDetails?.loginId ?? who.email} onLogOut={cloud ? logOut : null}
+            stats={{ listed: mine.length, swaps: shownSwaps.length, received: received.length }}>
             {shownSwaps.length > 0 && <SwapList swaps={shownSwaps} deal={{ propose, advance, withdraw }} />}
             {requestRows.length > 0 && (
               <Requests rows={requestRows} req={{ stepRequest, cancelRequest, dropWant }} deal={{ propose }}
@@ -868,73 +874,157 @@ function Person({ person, available, listed, card, swapWith, onBack, onList }) {
   );
 }
 
-// Real accounts (Cognito): sign up with email + password, confirm the emailed code, log in on any device.
+// Sign-up and login share one stage: the form on the left, Santa on the right reacting to it.
+function AuthShell({ title, santa, children }) {
+  return (
+    <section className="auth">
+      <div className="auth-main">
+        <h2 data-reveal>{title}</h2>
+        {children}
+      </div>
+      <div className="auth-stage" data-reveal><Santa {...santa} /></div>
+    </section>
+  );
+}
+
+// Cognito's default password rules, shown live so nobody meets them as an error.
+const PW_RULES = [
+  ['8+ characters', (p) => p.length >= 8],
+  ['upper case', (p) => /[A-Z]/.test(p)],
+  ['lower case', (p) => /[a-z]/.test(p)],
+  ['a number', (p) => /\d/.test(p)],
+  ['a symbol', (p) => /[^A-Za-z0-9]/.test(p)],
+];
+const wait = (ms) => new Promise((r) => setTimeout(r, reducedMotion() ? 0 : ms));
+
+// Real accounts (Cognito): sign up with email + password (or Google), confirm the emailed code, log in on any device.
 function CloudAuth({ notice, onSignedIn }) {
-  const [mode, setMode] = useState('signup'); // signup | confirm | login | forgot | reset
+  // Someone who has logged in on this device before most likely wants to log in again.
+  const [mode, setMode] = useState(() => (localStorage.getItem('regift.returning') ? 'login' : 'signup')); // signup | confirm | login | forgot | reset
   const [f, setF] = useState({ name: '', city: '', email: '', password: '', code: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [fromSignup, setFromSignup] = useState(false);
+  const [pwFocus, setPwFocus] = useState(false);
+  const [showPw, setShowPw] = useState(false);
+  const [shake, setShake] = useState(0);
+  const [done, setDone] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const form = useRef(null);
+  useEffect(() => {
+    if (!cooldown) return;
+    const t = setTimeout(() => setCooldown(cooldown - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const email = f.email.trim().toLowerCase();
+  const first = f.name.trim().split(/\s+/)[0];
   const profile = () => (fromSignup ? { name: f.name.trim(), city: f.city.trim() } : null);
   const to = (m, msg = '') => { setMode(m); setError(''); setInfo(msg); };
+  const fail = (msg) => { setError(msg); setShake((n) => n + 1); };
+  const resend = () => auth.resend(email).then(() => { setInfo(`New code sent to ${email}.`); setCooldown(30); }, (err) => fail(authError(err)));
+  // Santa cheers for a moment, then the account opens.
+  const finish = async (p) => {
+    localStorage.setItem('regift.returning', '1');
+    setDone(true);
+    await wait(1200);
+    await onSignedIn(p);
+  };
 
   async function submit(e) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
       if (mode === 'signup') {
+        if (!PW_RULES.every(([, ok]) => ok(f.password))) return fail('Your password needs everything on the list below it.');
         await auth.signUp(email, f.password);
         setFromSignup(true);
         to('confirm', `We emailed a 6-digit code to ${email}.`);
+        setCooldown(30);
       } else if (mode === 'confirm') {
         await auth.confirm(email, f.code.trim());
         await auth.signIn(email, f.password);
-        await onSignedIn(profile());
+        await finish(profile());
       } else if (mode === 'login') {
         const r = await auth.signIn(email, f.password);
         if (r.nextStep?.signInStep === 'CONFIRM_SIGN_UP') {
           await auth.resend(email);
+          setCooldown(30);
           return to('confirm', `Confirm your email first. We sent a new code to ${email}.`);
         }
-        await onSignedIn(null);
+        await finish(null);
       } else if (mode === 'forgot') {
         await auth.forgot(email);
         to('reset', `We emailed a code to ${email}. Pick a new password.`);
       } else if (mode === 'reset') {
         await auth.reset(email, f.code.trim(), f.password);
         await auth.signIn(email, f.password);
-        await onSignedIn(null);
+        await finish(null);
       }
     } catch (err) {
-      setError(authError(err));
+      fail(authError(err));
     } finally {
       setBusy(false);
     }
   }
 
-  const title = { signup: 'Create your account', confirm: 'Check your email', login: 'Log in', forgot: 'Reset your password', reset: 'New password' }[mode];
-  const button = { signup: 'Sign up', confirm: 'Confirm', login: 'Log in', forgot: 'Send code', reset: 'Save and log in' }[mode];
+  const title = { signup: 'Join the swap', confirm: 'Check your email', login: 'Welcome back', forgot: 'Reset your password', reset: 'New password' }[mode];
+  const button = { signup: 'Create account', confirm: 'Confirm', login: 'Log in', forgot: 'Send code', reset: 'Save and log in' }[mode];
+  const santa = done
+    ? { pose: 'cheer', line: fromSignup ? `You're on the nice list${first ? `, ${first}` : ''}!` : 'Welcome back! Ho ho ho!' }
+    : pwFocus ? { pose: 'peek', line: showPw ? 'Okay, I peeked. Nice one.' : "I'm not looking!" }
+      : error ? { pose: 'wave', line: "Hmm, that didn't work. Try again?" }
+        : {
+          signup: { pose: 'wave', line: first ? `Hello ${first}! Let me put you on my list.` : 'Let me put you on my list.' },
+          login: { pose: 'wave', line: 'Ho ho! Good to see you again.' },
+          confirm: { pose: 'sack', line: 'Your code is on its way. Check your inbox.' },
+          forgot: { pose: 'wave', line: 'Happens to the best elves.' },
+          reset: { pose: 'sack', line: 'Pick a new one. I won’t peek.' },
+        }[mode];
+  const step = { signup: 1, confirm: 2 }[mode];
   const cities = [...new Set(users.map((u) => u.city))];
+  const pwField = ['signup', 'login', 'reset'].includes(mode);
   return (
-    <section>
-      <h2 data-reveal>{title}</h2>
-      <form className="panel signup" onSubmit={submit} data-reveal>
+    <AuthShell title={title} santa={{ ...santa, shake }}>
+      <form ref={form} className="panel signup auth-card" onSubmit={submit} data-reveal>
+        {(mode === 'signup' || mode === 'login') && (
+          <div className="seg" role="tablist" aria-label="Log in or sign up">
+            {[['login', 'Log in'], ['signup', 'Sign up']].map(([m, label]) => (
+              <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => to(m)}>{label}</button>
+            ))}
+          </div>
+        )}
+        {fromSignup && step && (
+          <p className="steps" aria-label={`Step ${step} of 3`}>
+            {[1, 2, 3].map((n) => <span key={n} className={n <= step ? 'on' : ''} />)}
+            Step {step} of 3 · {step === 1 ? 'Your account' : 'Confirm email'}
+          </p>
+        )}
         {notice && mode !== 'confirm' && <p className="notice">{notice}</p>}
         {info && <p className="info" role="status">{info}</p>}
-        {mode === 'signup' && (
+        {googleOn && (mode === 'signup' || mode === 'login') && (
           <>
+            <button type="button" className="btn google" disabled={busy}
+              onClick={() => { setBusy(true); auth.google().catch((err) => { fail(authError(err)); setBusy(false); }); }}>
+              <GoogleMark /> Continue with Google
+            </button>
+            <p className="or"><span>or with email</span></p>
+          </>
+        )}
+        {mode === 'signup' && (
+          <div className="pair">
             <label className="field"><span className="label">Your name</span>
-              <input required value={f.name} onChange={set('name')} autoComplete="given-name" />
+              <input required value={f.name} onChange={set('name')} autoComplete="name" />
             </label>
             <label className="field"><span className="label">City</span>
               <input required list="cities" value={f.city} onChange={set('city')} autoComplete="address-level2" />
               <datalist id="cities">{cities.map((c) => <option key={c} value={c} />)}</datalist>
             </label>
-          </>
+          </div>
         )}
         {mode !== 'confirm' && (
           <label className="field"><span className="label">Email</span>
@@ -943,37 +1033,44 @@ function CloudAuth({ notice, onSignedIn }) {
         )}
         {(mode === 'confirm' || mode === 'reset') && (
           <label className="field"><span className="label">Code from the email</span>
-            <input required inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={f.code} onChange={set('code')} />
+            <input required className="code-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={f.code}
+              onChange={(e) => {
+                const code = e.target.value.replace(/\D/g, '');
+                setF({ ...f, code });
+                if (mode === 'confirm' && code.length === 6) setTimeout(() => form.current?.requestSubmit()); // all six digits: go
+              }} />
           </label>
         )}
-        {['signup', 'login', 'reset'].includes(mode) && (
+        {pwField && (
           <label className="field">
             <span className="label">{mode === 'reset' ? 'New password' : 'Password'}</span>
-            <input required type="password" minLength={8} value={f.password} onChange={set('password')}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
-            {mode !== 'login' && <small>8+ characters with upper and lower case, a number and a symbol.</small>}
+            <span className="pw">
+              <input required type={showPw ? 'text' : 'password'} minLength={8} value={f.password} onChange={set('password')}
+                onFocus={() => setPwFocus(true)} onBlur={() => setPwFocus(false)}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
+              <button type="button" className="pw-eye" aria-label={showPw ? 'Hide password' : 'Show password'}
+                onMouseDown={(e) => e.preventDefault()} onClick={() => setShowPw(!showPw)}>
+                {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </span>
           </label>
         )}
-        {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn primary" disabled={busy}>{busy ? 'One moment…' : button}</button>
-        {googleOn && (mode === 'signup' || mode === 'login') && (
-          <button type="button" className="btn google" disabled={busy}
-            onClick={() => { setBusy(true); auth.google().catch((err) => { setError(authError(err)); setBusy(false); }); }}>
-            <GoogleMark /> Continue with Google
-          </button>
+        {pwField && mode !== 'login' && (
+          <ul className="pw-rules" aria-label="Password needs">
+            {PW_RULES.map(([t, ok]) => <li key={t} className={ok(f.password) ? 'ok' : ''}><Check size={14} /> {t}</li>)}
+          </ul>
         )}
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="btn primary" disabled={busy || done}>{done ? 'You’re in!' : busy ? 'One moment…' : button}</button>
         <p className="auth-links">
-          {mode === 'signup' && <>Have an account? <button type="button" className="link" onClick={() => to('login')}>Log in</button></>}
-          {mode === 'login' && <>
-            New here? <button type="button" className="link" onClick={() => to('signup')}>Sign up</button>
-            {' · '}<button type="button" className="link" onClick={() => to('forgot')}>Forgot password?</button>
-          </>}
-          {mode === 'confirm' && <>No email? <button type="button" className="link"
-            onClick={() => auth.resend(email).then(() => setInfo(`New code sent to ${email}.`), (err) => setError(authError(err)))}>Send it again</button></>}
-          {(mode === 'forgot' || mode === 'reset') && <button type="button" className="link" onClick={() => to('login')}>Back to log in</button>}
+          {mode === 'login' && <button type="button" className="link" onClick={() => to('forgot')}>Forgot password?</button>}
+          {mode === 'confirm' && <>No email? Check spam, or{' '}
+            {cooldown ? <span>send again in {cooldown}s</span> : <button type="button" className="link" onClick={resend}>send it again</button>}</>}
+          {(mode === 'forgot' || mode === 'reset' || mode === 'confirm') && <>{mode === 'confirm' && ' · '}
+            <button type="button" className="link" onClick={() => to('login')}>Back to log in</button></>}
         </p>
       </form>
-    </section>
+    </AuthShell>
   );
 }
 
@@ -987,52 +1084,83 @@ const GoogleMark = () => (
   </svg>
 );
 
-// Your name and city: the whole account in local mode, the profile half of it with Cognito.
-function SignUp({ notice, initial, onDone }) {
-  const [name, setName] = useState(initial?.name ?? '');
+// Your name and city: the whole account in local mode, the profile half of it with Cognito
+// (the last step after Google). `suggest` pre-fills the name Google gave us.
+function SignUp({ notice, initial, suggest, onDone }) {
+  const [name, setName] = useState(initial?.name ?? suggest?.name ?? '');
   const [city, setCity] = useState(initial?.city ?? '');
+  const [done, setDone] = useState(false);
   const cities = [...new Set(users.map((u) => u.city))];
-  return (
-    <section>
-      <h2 data-reveal>{initial ? 'Edit your account' : 'Create your account'}</h2>
-      <form className="panel signup" data-reveal
-        onSubmit={(e) => { e.preventDefault(); onDone({ name: name.trim(), city: city.trim() }); }}>
-        {notice && <p className="notice">{notice}</p>}
-        <label className="field"><span className="label">Your name</span>
-          <input required value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" />
-        </label>
-        <label className="field"><span className="label">City</span>
-          <input required list="cities" value={city} onChange={(e) => setCity(e.target.value)} autoComplete="address-level2" />
-          <datalist id="cities">{cities.map((c) => <option key={c} value={c} />)}</datalist>
-        </label>
-        <button className="btn primary">{initial ? 'Save' : cloud ? 'Continue' : 'Create account'}</button>
-        {!cloud && <p className="demo-note left">Saved on this device only until AWS sign-in is connected.</p>}
-      </form>
-    </section>
+  const first = name.trim().split(/\s+/)[0];
+  const submit = async (e) => {
+    e.preventDefault();
+    const a = { name: name.trim(), city: city.trim() };
+    if (initial) return onDone(a);
+    setDone(true);
+    await wait(1100);
+    onDone(a);
+  };
+  const body = (
+    <form className="panel signup auth-card" data-reveal onSubmit={submit}>
+      {notice && <p className="notice">{notice}</p>}
+      <label className="field"><span className="label">Your name</span>
+        <input required value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+      </label>
+      <label className="field"><span className="label">City</span>
+        <input required list="cities" value={city} onChange={(e) => setCity(e.target.value)} autoComplete="address-level2" />
+        <datalist id="cities">{cities.map((c) => <option key={c} value={c} />)}</datalist>
+      </label>
+      <button className="btn primary" disabled={done}>{done ? 'You’re in!' : initial ? 'Save' : cloud ? 'Continue' : 'Create account'}</button>
+      {!cloud && <p className="demo-note left">Saved on this device only until AWS sign-in is connected.</p>}
+    </form>
   );
+  if (initial) return <section><h2 data-reveal>Edit your profile</h2>{body}</section>;
+  const santa = done
+    ? { pose: 'cheer', line: `You're on the nice list${first ? `, ${first}` : ''}!` }
+    : { pose: 'sack', line: first ? `Nice to meet you, ${first}! Where do I deliver?` : 'Who are you, and where do I deliver?' };
+  return <AuthShell title={cloud ? 'Almost there' : 'Join the swap'} santa={santa}>{body}</AuthShell>;
 }
 
-function Account({ account, setAccount, wants, setWants, dropWant, email, onLogOut, children }) {
+// Quick picks for an empty wants list: words that match real listings.
+const WANT_IDEAS = ['headphones', 'books', 'board game', 'kettle', 'watch', 'candles', 'speaker', 'mug'];
+
+function Account({ account, setAccount, wants, setWants, dropWant, email, onLogOut, stats, children }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   if (editing) return <SignUp initial={account} onDone={(a) => { setAccount(a); setEditing(false); }} />;
+  const add = (w) => { if (w && !wants.includes(w)) setWants([...wants, w]); };
   const addWant = (e) => {
     e.preventDefault();
-    const w = text.trim().toLowerCase();
-    if (w && !wants.includes(w)) setWants([...wants, w]);
+    add(text.trim().toLowerCase());
     setText('');
   };
+  const first = account.name.split(/\s+/)[0];
+  const line = stats.swaps ? `${stats.swaps} swap${stats.swaps > 1 ? 's' : ''} waiting for you, ${first}!`
+    : !wants.length ? "Tell me what you're after. I'll watch Browse for it."
+      : !stats.listed ? "List a gift and I'll find who'll love it."
+        : `Your list looks great, ${first}.`;
+  const ideas = WANT_IDEAS.filter((w) => !wants.includes(w)).slice(0, 5);
   return (
     <section>
-      <header className="profile" data-reveal>
-        <Avatar name={account.name} i={1} big />
-        <div>
-          <h2>{account.name}</h2>
-          <p className="meta">
-            {account.city}{email && ` · ${email}`} · <button type="button" className="link" onClick={() => setEditing(true)}>Edit</button>
-            {onLogOut && <> · <button type="button" className="link" onClick={onLogOut}>Log out</button></>}
-          </p>
+      <header className="panel profile-card" data-reveal>
+        <div className="profile-who">
+          <Avatar name={account.name} i={1} big />
+          <div>
+            <h2>{account.name}</h2>
+            <p className="meta">{account.city}{email && ` · ${email}`}</p>
+            <p className="profile-actions">
+              <button type="button" className="btn sm" onClick={() => setEditing(true)}>Edit profile</button>
+              {onLogOut && <button type="button" className="btn sm quiet" onClick={onLogOut}><LogOut size={16} /> Log out</button>}
+            </p>
+          </div>
         </div>
+        <dl className="stats profile-stats">
+          <div><dt>Gifts listed</dt><dd><Counter value={stats.listed} /></dd></div>
+          <div><dt>Swaps</dt><dd><Counter value={stats.swaps} /></dd></div>
+          <div><dt>Wants</dt><dd><Counter value={wants.length} /></dd></div>
+          <div><dt>Received</dt><dd><Counter value={stats.received} /></dd></div>
+        </dl>
+        <div className="profile-santa"><Santa pose="sack" line={line} small /></div>
       </header>
       {children[0]}
       {children[1]}
@@ -1046,6 +1174,11 @@ function Account({ account, setAccount, wants, setWants, dropWant, email, onLogO
         ))}
         <input className="want-input" aria-label="Add something you want" placeholder="+ add a want"
           value={text} onChange={(e) => setText(e.target.value)} />
+        {wants.length < 3 && ideas.length > 0 && (
+          <p className="want-ideas">Ideas:{' '}
+            {ideas.map((w) => <button key={w} type="button" className="chip ghost" onClick={() => add(w)}>+ {w}</button>)}
+          </p>
+        )}
       </form>
       {children[2]}
     </section>
