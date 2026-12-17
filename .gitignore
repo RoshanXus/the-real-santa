@@ -1,0 +1,8 @@
+.venv/
+.env
+node_modules/
+dist/
+# Gemini originals (~37 MB); the cut-outs the site uses live in web/public/
+art/raw/
+graphify-out/cache/
+.claude/settings.local.json

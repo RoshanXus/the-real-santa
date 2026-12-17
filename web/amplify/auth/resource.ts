@@ -1,0 +1,24 @@
+import { defineAuth, secret } from '@aws-amplify/backend';
+
+// Email + password, confirmed with a 6-digit code Cognito emails out, plus "Continue with Google".
+// shortcut: Cognito's built-in email sender (about 50 emails a day); move to Amazon SES before real launch.
+// Google client ID/secret live in Amplify secrets: `npx ampx sandbox secret set GOOGLE_CLIENT_ID` (and _SECRET).
+// The Google client's redirect URI must be https://<oauth.domain from amplify_outputs.json>/oauth2/idpresponse.
+// Add the hosted site's URL to callbackUrls/logoutUrls once it is deployed.
+const urls = ['http://localhost:5173/'];
+
+export const auth = defineAuth({
+  loginWith: {
+    email: true,
+    externalProviders: {
+      google: {
+        clientId: secret('GOOGLE_CLIENT_ID'),
+        clientSecret: secret('GOOGLE_CLIENT_SECRET'),
+        scopes: ['email', 'profile'],
+        attributeMapping: { email: 'email', fullname: 'name' },
+      },
+      callbackUrls: urls,
+      logoutUrls: urls,
+    },
+  },
+});

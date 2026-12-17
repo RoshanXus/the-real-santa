@@ -1,0 +1,5 @@
+# Binary art assets: no semantic value for the code map, costly vision extraction
+art/
+web/public/
+*.png
+*.webp
