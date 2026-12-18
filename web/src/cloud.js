@@ -53,7 +53,7 @@ export function authError(e) {
 const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v ?? {});
 const toItem = (g) => ({
   id: g.id, ownerId: 'me', title: g.title, category: g.category, value: [g.valueLo ?? 0, g.valueHi ?? 0],
-  condition: g.condition, giveaway: Boolean(g.giveaway), giftedBy: g.giftedBy ?? null, photo: g.photo ?? null,
+  condition: g.condition, giveaway: Boolean(g.giveaway), giftedBy: g.giftedBy ?? null, photo: g.photo ?? null, note: g.note ?? null,
 });
 
 // Everything you own, in one go: your profile/state row (created on first login) and your gifts.
@@ -79,7 +79,7 @@ export const saveState = (id, { account, wants, requests, deals }) => db.UserSta
 
 export const addGift = (it) => db.Gift.create({
   id: it.id, title: it.title, category: it.category, valueLo: it.value[0], valueHi: it.value[1],
-  condition: it.condition, giveaway: it.giveaway, giftedBy: it.giftedBy, photo: it.photo,
+  condition: it.condition, giveaway: it.giveaway, giftedBy: it.giftedBy, photo: it.photo, note: it.note,
 });
 
 export const removeGift = (id) => db.Gift.delete({ id });

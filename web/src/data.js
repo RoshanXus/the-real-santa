@@ -15,20 +15,20 @@ export const users = [
   { id: 'nikhil', name: 'Nikhil', city: 'Pune', wants: ['smartwatch', 'headphones'] },
 ];
 
-const item = (id, ownerId, title, category, value, condition, giveaway = false) =>
-  ({ id, ownerId, title, category, value, condition, giveaway, giftedBy: null, photo: null });
+const item = (id, ownerId, title, category, value, condition, giveaway = false, note = null) =>
+  ({ id, ownerId, title, category, value, condition, giveaway, giftedBy: null, photo: null, note });
 
 export const items = [
   item('s1', 'ananya', 'Hair dryer', 'beauty', [1200, 1800], 'Unopened'),
-  item('s2', 'rohan', 'Wireless headphones', 'electronics', [1500, 2500], 'Unopened'),
-  item('s3', 'rohan', 'Scented candle set', 'home decor', [400, 700], 'Unopened', true),
+  item('s2', 'rohan', 'Wireless headphones', 'electronics', [1500, 2500], 'Unopened', false, 'Got two pairs this Diwali. Still sealed.'),
+  item('s3', 'rohan', 'Scented candle set', 'home decor', [400, 700], 'Unopened', true, 'Lavender. Free to anyone who will light them!'),
   item('s4', 'meera', 'Brass table lamp', 'home decor', [1800, 2600], 'Like new'),
   item('s5', 'kabir', 'Pashmina scarf', 'clothing', [2000, 3500], 'Unopened'),
   item('s6', 'ishita', 'Dinner set, 18 pieces', 'kitchen', [2500, 4000], 'Unopened'),
-  item('s7', 'arjun', 'Smartwatch', 'electronics', [3000, 5000], 'Like new'),
+  item('s7', 'arjun', 'Smartwatch', 'electronics', [3000, 5000], 'Like new', false, 'Worn twice. Comes with the charger and box.'),
   item('s8', 'sana', 'Woollen sweater', 'clothing', [900, 1500], 'Unopened'),
   item('s9', 'sana', 'Board game', 'toys', [800, 1200], 'Unopened'),
-  item('s10', 'dev', 'Novel box set', 'books', [1200, 1600], 'Like new'),
+  item('s10', 'dev', 'Novel box set', 'books', [1200, 1600], 'Like new', false, 'Read once, careful with the spines.'),
   item('s11', 'priya', 'Electric kettle', 'kitchen', [1000, 1500], 'Unopened', true),
   item('s12', 'nikhil', 'Coffee mug set', 'kitchen', [500, 800], 'Unopened'),
 ];

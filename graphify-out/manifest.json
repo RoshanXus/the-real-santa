@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "web/src/App.jsx": {
-    "mtime": 1797529755.006747,
-    "seen": 1797529786.011189,
-    "ast_hash": "7fe66ed16e306c167e91588f65dc0d42",
+    "mtime": 1797570177.8762224,
+    "seen": 1797570241.5333438,
+    "ast_hash": "2a389d3ca1ee5f1df2cd8ef24bf71630",
     "semantic_hash": ""
   },
   "web/src/HeroScene.jsx": {
@@ -66,9 +66,9 @@
     "semantic_hash": "8a91ecabc6c521a005c0eda07c49b633"
   },
   "web/src/styles.css": {
-    "mtime": 1797527648.3121085,
-    "seen": 1797527687.3240945,
-    "ast_hash": "2bf16e65577da19fd8e4ffdb33dce213",
+    "mtime": 1797569759.5672774,
+    "seen": 1797569783.6716392,
+    "ast_hash": "1303c5fef60de90d8b8dc094775c5d30",
     "semantic_hash": ""
   },
   "web/vite.config.js": {
@@ -113,12 +113,6 @@
     "ast_hash": "71a998b80296c1e2fbe19694ed6755bf",
     "semantic_hash": ""
   },
-  "web/src/HeroSnow.jsx": {
-    "mtime": 1797500423.433359,
-    "seen": 1797511712.07686,
-    "ast_hash": "0ceec54dd6890f94b03a59530cc04f73",
-    "semantic_hash": ""
-  },
   "CLAUDE.md": {
     "mtime": 1797499462.67203,
     "seen": 1797511712.07686,
@@ -156,9 +150,21 @@
     "semantic_hash": ""
   },
   "web/src/cloud.js": {
-    "mtime": 1797528554.714655,
-    "seen": 1797528622.2330914,
-    "ast_hash": "c404c709e5c9c7e892684d545ae3b863",
+    "mtime": 1797530430.663872,
+    "seen": 1797569276.5324352,
+    "ast_hash": "48278c36efa8957ae56d5b2ce2522799",
+    "semantic_hash": ""
+  },
+  "web/src/Santa.jsx": {
+    "mtime": 1797530717.7207716,
+    "seen": 1797569276.5324352,
+    "ast_hash": "1963f59b549419a0726f02d3330d9360",
+    "semantic_hash": ""
+  },
+  "web/src/Snow.jsx": {
+    "mtime": 1797530239.2834816,
+    "seen": 1797569276.5324352,
+    "ast_hash": "3bd51c572376c40dd9da24fe083e8e8a",
     "semantic_hash": ""
   },
   "web/package-lock.json": {

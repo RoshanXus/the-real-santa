@@ -258,3 +258,5 @@ gsap.ticker.lagSmoothing(0);
 | Swap flow | Horizontal with the ribbon | Horizontal with the ribbon | Vertical steps. `.loop` becomes a left bracket: `width: 20px; border: 2px solid; border-right: 0; border-radius: 20px 0 0 20px`, running from the last step back up to the first. The arrows become `ArrowDown`. |
 
 Keep tap targets at 44px or more and the body at 16px or more on mobile. Test at 375, 768, 1280 and 1440.
+
+**One screen per section (hard rule).** Every section must fit in one screen: its heading and its whole card or form visible at once, between the nav and the mobile bottom tab bar, with no scrolling. This covers List a gift, login and sign-up, Edit profile, the account card, the wants card, every swap and request card, and dialogs. Long lists (the Browse grid, requests, swaps) may scroll, but each card in them must fit. Check it on short laptop screens too (1536×730, 1280×800) and on phones (375×667, 390×844). Adding a field must not break it: compress spacing or use columns instead.

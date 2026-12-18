@@ -24,6 +24,7 @@ const schema = a.schema({
       giveaway: a.boolean(),
       giftedBy: a.string(),
       photo: a.string(),
+      note: a.string(), // optional message from the lister to whoever gets it
     })
     .authorization((allow) => [allow.owner()]),
 });

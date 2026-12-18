@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowLeftRight, BookOpen, Check, CheckCheck, Clock, CookingPot, Eye, EyeOff, Gift, Headphones, ImagePlus,
-  Lamp, LogOut, Puzzle, Repeat, Search, Shirt, Trash2, Truck, Wind, X,
+  Lamp, LogOut, PartyPopper, Puzzle, Repeat, Search, Shirt, Trash2, Truck, Wind, X,
 } from 'lucide-react';
 import { CATEGORIES, CONDITIONS, items as sampleItems, users } from './data';
 import { communityActivity, findSwaps, wants as wantsItem } from './match';
@@ -54,6 +54,8 @@ export default function App() {
   const [view, setView] = useState('browse');
   const [personId, setPersonId] = useState(null); // People tab: whose profile is open
   const [notice, setNotice] = useState(''); // why we sent you to sign up
+  const [toast, setToast] = useState(null); // short confirmation after login, sign-up or log out
+  const say = (text) => setToast({ text, id: Date.now() });
   const [gl, setGl] = useState(false);
   const [glReady, setGlReady] = useState(false);
   const hero = useRef(null);
@@ -74,13 +76,15 @@ export default function App() {
   const itemById = useMemo(() => Object.fromEntries(allItems.map((i) => [i.id, i])), [allItems]);
 
   // Requests: tapping "I want this" or "Ask for it" sends one to the owner, tracked Sent → Seen → next step.
-  const request = (item) => setRequests((r) => ({ ...r, [item.id]: { stage: 'sent', at: Date.now() } }));
+  const request = (item, note) => setRequests((r) => ({ ...r, [item.id]: { stage: 'sent', at: Date.now(), ...(note && { note }) } }));
   const stepRequest = (id, stage) => setRequests((r) => (r[id] ? { ...r, [id]: { ...r[id], stage, [`${stage}At`]: Date.now() } } : r));
   const cancelRequest = (id) => setRequests(({ [id]: _, ...rest }) => rest);
-  const want = (item) => {
+  const want = (item, note) => {
     setWants((w) => [...w, item.title.toLowerCase()]);
-    request(item);
+    request(item, note);
   };
+  // Tapping "I want this" / "Ask for it" first opens a dialog for an optional note to the owner.
+  const [asking, setAsking] = useState(null); // { item, send }
   const dropWant = (key) => {
     setWants((w) => w.filter((x) => x !== key));
     setRequests((r) => Object.fromEntries(Object.entries(r).filter(([id]) => itemById[id]?.title.toLowerCase() !== key)));
@@ -159,26 +163,35 @@ export default function App() {
     setDeals(s.deals);
     setMine(s.mine);
     lastSaved.current = s.account ? JSON.stringify({ account: acc, wants: s.wants, requests: s.requests, deals: s.deals }) : '';
+    return acc;
   };
   useEffect(() => {
     if (!cloud) return;
     // Load once per login: back from Google, both the session check and the redirect event fire.
     let loading = null;
+    // Back from Google, the session check usually wins the race against the redirect event,
+    // so "this is a fresh Google login" is remembered in sessionStorage before leaving the site.
     const start = (u) => {
       setUser(u);
       auth.attributes().then(setWho);
-      loading ??= hydrate().catch((e) => setSyncError(`Couldn't load your account: ${e.message}`));
+      loading ??= hydrate().then((acc) => {
+        if (!sessionStorage.getItem('regift.google')) return;
+        sessionStorage.removeItem('regift.google');
+        if (acc) setTimeout(() => go('account'), 400); // after the hero's first layout (new users already go there)
+        say(acc ? `Signed in with Google. Welcome back, ${firstName(acc.name)}!` : 'Signed in with Google. Add your name and city to finish.');
+      }, (e) => setSyncError(`Couldn't load your account: ${e.message}`));
     };
     // A failed Google login comes back as ?error_description=…; say so, then tidy the address bar.
     const back = new URLSearchParams(location.search).get('error_description');
     if (back) {
+      sessionStorage.removeItem('regift.google');
       setSyncError(`Google login didn't finish: ${back}`);
       history.replaceState(null, '', location.pathname);
       setTimeout(() => go('account'), 400); // after the hero's first layout, or the scroll lands short
     }
     auth.current().then((u) => (u ? start(u) : setAccount(null))); // a cached local account isn't a login
     return onRedirect(async (err) => {
-      if (err) return setSyncError(`Google login didn't finish: ${authError(err)}`);
+      if (err) { sessionStorage.removeItem('regift.google'); return setSyncError(`Google login didn't finish: ${authError(err)}`); }
       const u = await auth.current();
       if (u) start(u);
     });
@@ -194,11 +207,14 @@ export default function App() {
     }, 600);
     return () => clearTimeout(t);
   }, [account, wants, requests, deals, stateId]);
-  const onSignedIn = async (profile) => {
+  const onSignedIn = async (created, email) => {
     setUser(await auth.current());
     auth.attributes().then(setWho);
-    await hydrate(profile);
+    const acc = await hydrate();
     setNotice('');
+    if (view !== 'list') go('account'); // land on your account; someone signing up to list a gift stays on that form
+    say(created ? 'Account created. Add your name and city to finish.'
+      : acc ? `Logged in as ${email}. Welcome back, ${firstName(acc.name)}!` : `Logged in as ${email}.`);
   };
   const logOut = async () => {
     await auth.signOut();
@@ -210,6 +226,7 @@ export default function App() {
     setWants([]);
     setRequests({});
     setDeals({});
+    say('You’re logged out.');
     go('browse');
   };
   const listGift = (it) => {
@@ -224,7 +241,7 @@ export default function App() {
   const signedUp = cloud ? Boolean(user && account) : Boolean(account);
   const signUpView = (why) => (cloud && !user
     ? <CloudAuth notice={why} onSignedIn={onSignedIn} />
-    : <SignUp notice={cloud ? null : why} suggest={{ name: who.name }} onDone={(a) => { setAccount(a); setNotice(''); }} />);
+    : <SignUp notice={cloud ? null : why} suggest={{ name: who.name }} onDone={(a) => { setAccount(a); setNotice(''); say(cloud ? `You’re all set, ${firstName(a.name)}!` : `Account created. Welcome, ${firstName(a.name)}!`); }} />);
 
   const pendingScroll = useRef(null);
   const go = (v, target) => {
@@ -260,8 +277,8 @@ export default function App() {
   const card = {
     wants, requests, swapFor, me: people[0], onSwap: showSwap,
     req: {
-      request: signedIn(request, 'Create your account to ask for gifts.'),
-      want: signedIn(want, 'Create your account to ask for gifts.'),
+      request: signedIn((item) => setAsking({ item, send: request }), 'Create your account to ask for gifts.'),
+      want: signedIn((item) => setAsking({ item, send: want }), 'Create your account to ask for gifts.'),
       cancelRequest, dropWant,
     },
   };
@@ -378,6 +395,8 @@ export default function App() {
         ) : signUpView(notice))}
       </main>
 
+      {asking && <AskDialog item={asking.item} onSend={(note) => asking.send(asking.item, note)} onClose={() => setAsking(null)} />}
+      {toast && <Toast key={toast.id} text={toast.text} onDone={() => setToast(null)} />}
       <footer className="footer">
         <div className="wrap footer-inner">
           <span className="logo">The Real Santa</span>
@@ -385,6 +404,54 @@ export default function App() {
         </div>
       </footer>
     </>
+  );
+}
+
+// Optional note to the owner before a request goes out. Empty is fine: Send works either way.
+function AskDialog({ item, onSend, onClose }) {
+  const ref = useRef(null);
+  const [note, setNote] = useState('');
+  const owner = ownerOf(item);
+  useEffect(() => { ref.current.showModal(); }, []);
+  const submit = (e) => {
+    e.preventDefault();
+    onSend(note.trim() || null);
+    ref.current.close();
+  };
+  return (
+    <dialog ref={ref} className="panel ask-dialog" onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}>
+      <form onSubmit={submit}>
+        <h3>{item.giveaway ? `Ask ${owner.name} for the ${item.title.toLowerCase()}` : `Tell ${owner.name} you want the ${item.title.toLowerCase()}`}</h3>
+        <label className="field">
+          <span className="label">Add a note (optional)</span>
+          <textarea autoFocus rows={3} maxLength={NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit(e); }}
+            placeholder={`Hi ${owner.name}! I'd really use this. Happy to pick it up in ${owner.city}.`} />
+          <small>{note.length}/{NOTE_MAX}</small>
+        </label>
+        <div className="ask-actions">
+          <button type="button" className="btn" onClick={() => ref.current.close()}>Cancel</button>
+          <button className="btn primary">{note.trim() ? 'Send with note' : 'Send request'}</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+const firstName = (name = '') => name.trim().split(/\s+/)[0];
+
+// A short "it worked" message pinned to the bottom of the screen; fades out after a few seconds.
+function Toast({ text, onDone }) {
+  useEffect(() => {
+    const t = setTimeout(onDone, 6000);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div className="toast" role="status">
+      <PartyPopper size={18} />
+      <span>{text}</span>
+      <button type="button" aria-label="Dismiss" onClick={onDone}><X size={16} /></button>
+    </div>
   );
 }
 
@@ -475,7 +542,8 @@ function Counter({ value }) {
   return <span ref={ref}>0</span>;
 }
 
-const blank = { title: '', category: 'kitchen', lo: '', hi: '', condition: 'Unopened', giftedBy: '', giveaway: false };
+const blank = { title: '', category: 'kitchen', lo: '', hi: '', condition: 'Unopened', giftedBy: '', giveaway: false, note: '' };
+const NOTE_MAX = 200;
 
 function ListGift({ onAdd }) {
   const [form, setForm] = useState(blank);
@@ -499,7 +567,7 @@ function ListGift({ onAdd }) {
     onAdd({
       id: crypto.randomUUID(), ownerId: 'me', photo, title: form.title.trim(), category: form.category,
       value: [Math.min(lo, hi), Math.max(lo, hi)], condition: form.condition,
-      giftedBy: form.giftedBy || null, giveaway: form.giveaway,
+      giftedBy: form.giftedBy || null, giveaway: form.giveaway, note: form.note.trim() || null,
     });
     setForm(blank);
     setPhoto(null);
@@ -512,6 +580,8 @@ function ListGift({ onAdd }) {
         <img className="head-art" src="/watch.webp" alt="" />
       </div>
       <form className="panel list-form" onSubmit={submit} data-reveal>
+        {/* Desktop: photo and note share the left column so the fields stay three rows and the form fits one screen. */}
+        <div className="photo-col">
         <label
           className={`drop ${dragging ? 'over' : ''}`}
           onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
@@ -523,6 +593,13 @@ function ListGift({ onAdd }) {
             <span><ImagePlus size={36} strokeWidth={1.5} /><br />Drop a photo or <u>browse</u></span>
           )}
         </label>
+        <label className="field list-note">
+          <span className="label">A note for whoever gets it (optional)</span>
+          <textarea rows={2} maxLength={NOTE_MAX} value={form.note} onChange={set('note')} aria-label="A note for whoever gets it (optional)"
+            placeholder="Note (optional), e.g. still in the box" />
+          <small>{form.note.length}/{NOTE_MAX}</small>
+        </label>
+        </div>
         <div className="fields">
           {error && <p className="error" role="alert">{error}</p>}
           <Field label="What is it?" span={4}>
@@ -544,17 +621,19 @@ function ListGift({ onAdd }) {
           <Field label="Value to (₹)" span={2}>
             <input type="number" min="0" inputMode="numeric" value={form.hi} onChange={set('hi')} />
           </Field>
-          <Field label="Who gave it to you?" hint={<><EyeOff size={14} /> They won't see this listing.</>} span={4}>
+          <Field label="Who gave it to you?" hint={<><EyeOff size={14} /> They won't see this listing.</>} span={6}>
             <select value={form.giftedBy} onChange={set('giftedBy')} data-lenis-prevent>
               <option value="">Someone not on The Real Santa</option>
               {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
             </select>
           </Field>
-          <label className="check span-2">
+        </div>
+        <div className="list-foot">
+          <label className="check">
             <input type="checkbox" checked={form.giveaway} onChange={set('giveaway')} />
             Give it away free
           </label>
-          <button className="btn primary wide span-6">List gift</button>
+          <button className="btn primary">List gift</button>
         </div>
       </form>
     </section>
@@ -631,6 +710,7 @@ function Requests({ rows, req, deal, listed, onList, onSwap }) {
                   <strong>{item.title}</strong>
                   <span>{owner.name} · {owner.city}{free ? ' · free' : ''}</span>
                 </div>
+                {r.note && <p className="request-note"><span>You wrote</span> “{r.note}”</p>}
                 <ol className="tracker">
                   {steps.map(([label, at]) => (
                     <li key={label} className={at ? 'on' : ''}>
@@ -673,6 +753,7 @@ function MyGifts({ mine, received, dealOf, remove, onList }) {
                 <Thumb item={it} />
                 <h3>{it.title}</h3>
                 <p className="meta">{it.condition} · <span className="nowrap">{rupees(it.value)}</span></p>
+                {it.note && <p className="note" title={it.note}>“{it.note}”</p>}
                 {(it.giftedBy || other) && (
                   <p className="pills">
                     {other && <span className="pill ready"><Repeat size={14} /> {status[d.stage]} · {other}</span>}
@@ -750,6 +831,7 @@ function GiftCard({ it, card }) {
       <h3>{it.title}</h3>
       <p className="meta">{o.name} · {o.city}</p>
       <p className="meta">{it.condition} · <span className="nowrap">{rupees(it.value)}</span></p>
+      {it.note && <p className="note" title={it.note}>“{it.note}”</p>}
       {button}
     </article>
   );
@@ -901,7 +983,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, reducedMotion() ? 0 : ms))
 function CloudAuth({ notice, onSignedIn }) {
   // Someone who has logged in on this device before most likely wants to log in again.
   const [mode, setMode] = useState(() => (localStorage.getItem('regift.returning') ? 'login' : 'signup')); // signup | confirm | login | forgot | reset
-  const [f, setF] = useState({ name: '', city: '', email: '', password: '', code: '' });
+  const [f, setF] = useState({ email: '', password: '', code: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -920,17 +1002,15 @@ function CloudAuth({ notice, onSignedIn }) {
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const email = f.email.trim().toLowerCase();
-  const first = f.name.trim().split(/\s+/)[0];
-  const profile = () => (fromSignup ? { name: f.name.trim(), city: f.city.trim() } : null);
   const to = (m, msg = '') => { setMode(m); setError(''); setInfo(msg); };
   const fail = (msg) => { setError(msg); setShake((n) => n + 1); };
   const resend = () => auth.resend(email).then(() => { setInfo(`New code sent to ${email}.`); setCooldown(30); }, (err) => fail(authError(err)));
   // Santa cheers for a moment, then the account opens.
-  const finish = async (p) => {
+  const finish = async (created) => {
     localStorage.setItem('regift.returning', '1');
     setDone(true);
     await wait(1200);
-    await onSignedIn(p);
+    await onSignedIn(created, email);
   };
 
   async function submit(e) {
@@ -948,7 +1028,7 @@ function CloudAuth({ notice, onSignedIn }) {
       } else if (mode === 'confirm') {
         await auth.confirm(email, f.code.trim());
         await auth.signIn(email, f.password);
-        await finish(profile());
+        await finish(true);
       } else if (mode === 'login') {
         const r = await auth.signIn(email, f.password);
         if (r.nextStep?.signInStep === 'CONFIRM_SIGN_UP') {
@@ -956,14 +1036,14 @@ function CloudAuth({ notice, onSignedIn }) {
           setCooldown(30);
           return to('confirm', `Confirm your email first. We sent a new code to ${email}.`);
         }
-        await finish(null);
+        await finish(false);
       } else if (mode === 'forgot') {
         await auth.forgot(email);
         to('reset', `We emailed a code to ${email}. Pick a new password.`);
       } else if (mode === 'reset') {
         await auth.reset(email, f.code.trim(), f.password);
         await auth.signIn(email, f.password);
-        await finish(null);
+        await finish(false);
       }
     } catch (err) {
       fail(authError(err));
@@ -975,18 +1055,17 @@ function CloudAuth({ notice, onSignedIn }) {
   const title = { signup: 'Join the swap', confirm: 'Check your email', login: 'Welcome back', forgot: 'Reset your password', reset: 'New password' }[mode];
   const button = { signup: 'Create account', confirm: 'Confirm', login: 'Log in', forgot: 'Send code', reset: 'Save and log in' }[mode];
   const santa = done
-    ? { pose: 'cheer', line: fromSignup ? `You're on the nice list${first ? `, ${first}` : ''}!` : 'Welcome back! Ho ho ho!' }
+    ? { pose: 'cheer', line: fromSignup ? "You're on the nice list!" : 'Welcome back! Ho ho ho!' }
     : pwFocus ? { pose: 'peek', line: showPw ? 'Okay, I peeked. Nice one.' : "I'm not looking!" }
       : error ? { pose: 'wave', line: "Hmm, that didn't work. Try again?" }
         : {
-          signup: { pose: 'wave', line: first ? `Hello ${first}! Let me put you on my list.` : 'Let me put you on my list.' },
+          signup: { pose: 'wave', line: 'Let me put you on my list.' },
           login: { pose: 'wave', line: 'Ho ho! Good to see you again.' },
           confirm: { pose: 'sack', line: 'Your code is on its way. Check your inbox.' },
           forgot: { pose: 'wave', line: 'Happens to the best elves.' },
           reset: { pose: 'sack', line: 'Pick a new one. I won’t peek.' },
         }[mode];
   const step = { signup: 1, confirm: 2 }[mode];
-  const cities = [...new Set(users.map((u) => u.city))];
   const pwField = ['signup', 'login', 'reset'].includes(mode);
   return (
     <AuthShell title={title} santa={{ ...santa, shake }}>
@@ -1009,27 +1088,11 @@ function CloudAuth({ notice, onSignedIn }) {
         {googleOn && (mode === 'signup' || mode === 'login') && (
           <>
             <button type="button" className="btn google" disabled={busy}
-              onClick={() => { setBusy(true); auth.google().catch((err) => { fail(authError(err)); setBusy(false); }); }}>
+              onClick={() => { setBusy(true); sessionStorage.setItem('regift.google', '1'); auth.google().catch((err) => { fail(authError(err)); setBusy(false); }); }}>
               <GoogleMark /> Continue with Google
             </button>
             <p className="or"><span>or with email</span></p>
           </>
-        )}
-        {mode === 'signup' && (
-          <div className="pair">
-            <label className="field"><span className="label">Your name</span>
-              <input required value={f.name} onChange={set('name')} autoComplete="name" />
-            </label>
-            <label className="field"><span className="label">City</span>
-              <input required list="cities" value={f.city} onChange={set('city')} autoComplete="address-level2" />
-              <datalist id="cities">{cities.map((c) => <option key={c} value={c} />)}</datalist>
-            </label>
-          </div>
-        )}
-        {mode !== 'confirm' && (
-          <label className="field"><span className="label">Email</span>
-            <input required type="email" value={f.email} onChange={set('email')} autoComplete="email" readOnly={mode === 'reset'} />
-          </label>
         )}
         {(mode === 'confirm' || mode === 'reset') && (
           <label className="field"><span className="label">Code from the email</span>
@@ -1041,11 +1104,19 @@ function CloudAuth({ notice, onSignedIn }) {
               }} />
           </label>
         )}
+        {mode !== 'confirm' && (
+        <div className="creds">
+          <label className="field"><span className="label">Email</span>
+            <input required type="email" value={f.email} onChange={set('email')} autoComplete="email" readOnly={mode === 'reset'} />
+          </label>
         {pwField && (
-          <label className="field">
-            <span className="label">{mode === 'reset' ? 'New password' : 'Password'}</span>
+          <div className="field">
+            <span className="label-row">
+              <label className="label" htmlFor="pw">{mode === 'reset' ? 'New password' : 'Password'}</label>
+              {mode === 'login' && <button type="button" className="link" onClick={() => to('forgot')}>Forgot password?</button>}
+            </span>
             <span className="pw">
-              <input required type={showPw ? 'text' : 'password'} minLength={8} value={f.password} onChange={set('password')}
+              <input id="pw" required type={showPw ? 'text' : 'password'} minLength={8} value={f.password} onChange={set('password')}
                 onFocus={() => setPwFocus(true)} onBlur={() => setPwFocus(false)}
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
               <button type="button" className="pw-eye" aria-label={showPw ? 'Hide password' : 'Show password'}
@@ -1053,22 +1124,23 @@ function CloudAuth({ notice, onSignedIn }) {
                 {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </span>
-          </label>
+          </div>
+        )}
+        </div>
         )}
         {pwField && mode !== 'login' && (
-          <ul className="pw-rules" aria-label="Password needs">
+          <ul className={`pw-rules ${f.password || pwFocus ? '' : 'quiet'}`} aria-label="Password needs">
             {PW_RULES.map(([t, ok]) => <li key={t} className={ok(f.password) ? 'ok' : ''}><Check size={14} /> {t}</li>)}
           </ul>
         )}
         {error && <p className="error" role="alert">{error}</p>}
         <button className="btn primary" disabled={busy || done}>{done ? 'You’re in!' : busy ? 'One moment…' : button}</button>
-        <p className="auth-links">
-          {mode === 'login' && <button type="button" className="link" onClick={() => to('forgot')}>Forgot password?</button>}
+        {(mode === 'forgot' || mode === 'reset' || mode === 'confirm') && <p className="auth-links">
           {mode === 'confirm' && <>No email? Check spam, or{' '}
             {cooldown ? <span>send again in {cooldown}s</span> : <button type="button" className="link" onClick={resend}>send it again</button>}</>}
           {(mode === 'forgot' || mode === 'reset' || mode === 'confirm') && <>{mode === 'confirm' && ' · '}
             <button type="button" className="link" onClick={() => to('login')}>Back to log in</button></>}
-        </p>
+        </p>}
       </form>
     </AuthShell>
   );
