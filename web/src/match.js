@@ -1,9 +1,38 @@
+// Words people use for a want → words that show up in gift titles and categories.
+// shortcut: a hand-made list; Bedrock's judgment replaces it once wired in.
+const RELATED = {
+  kitchen: ['cooker', 'kettle', 'mug', 'dinner set', 'pan', 'cookware', 'crockery', 'tiffin'],
+  cooking: ['kitchen', 'cooker', 'pan', 'cookware'],
+  decor: ['lamp', 'candle', 'vase', 'frame', 'cushion'],
+  home: ['home decor', 'lamp', 'candle', 'cushion'],
+  clothes: ['clothing', 'shirt', 'sweater', 'kurta', 'saree', 'scarf', 'shawl', 'jacket'],
+  clothing: ['shirt', 'sweater', 'kurta', 'saree', 'scarf', 'shawl', 'jacket'],
+  books: ['book', 'novel'],
+  reading: ['book', 'books', 'novel'],
+  music: ['headphones', 'earphones', 'earbuds', 'speaker'],
+  headphones: ['earphones', 'earbuds'],
+  watch: ['smartwatch'],
+  smartwatch: ['fitness band'],
+  games: ['game', 'board game', 'game code', 'toys'],
+  game: ['board game', 'game code'],
+  beauty: ['hair dryer', 'perfume', 'makeup', 'skincare'],
+  'gift card': ['voucher'],
+  voucher: ['gift card'],
+};
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// A want matches whole words only ("car" must not match "scarf"), singular or plural.
+const termsFor = (want) => {
+  const w = want.trim().toLowerCase();
+  const base = w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w;
+  return [...new Set([w, base, ...(RELATED[w] ?? []), ...(RELATED[base] ?? [])])];
+};
+const hits = (text, term) => new RegExp(`\\b${escape(term)}(s|es)?\\b`).test(text);
+
 // Does `user` want `item`? Never their own item, never a gift they gave (hide from the giver).
-// shortcut: keyword match on title + category; swap for the agent's judgment once Bedrock is wired in.
 export function wants(user, item) {
   if (!user || item.ownerId === user.id || item.giftedBy === user.id) return false;
   const text = `${item.title} ${item.category}`.toLowerCase();
-  return user.wants.some((w) => w && text.includes(w.toLowerCase()));
+  return user.wants.some((w) => w && termsFor(w).some((t) => hits(text, t)));
 }
 
 // A swap is two people who each want something the other listed: me⇄b. Price is never checked.

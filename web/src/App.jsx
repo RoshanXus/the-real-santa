@@ -1,11 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowLeftRight, BookOpen, Check, CheckCheck, Clock, CookingPot, Eye, EyeOff, Gift, Headphones, ImagePlus,
-  Lamp, LogOut, PartyPopper, Puzzle, Repeat, Search, Shirt, Trash2, Truck, Wind, X,
+  ArrowLeftRight, BookOpen, CreditCard, Gamepad2, Ticket, Tv, Check, CheckCheck, Clock, CookingPot, Eye, EyeOff, Gift, Headphones, ImagePlus,
+  Heart, Lamp, LogOut, MapPin, PartyPopper, Puzzle, Repeat, Search, Shirt, Trash2, Truck, Wind, X,
 } from 'lucide-react';
-import { CATEGORIES, CONDITIONS, items as sampleItems, users } from './data';
+import { CATEGORIES, CONDITIONS, DIGITAL_CATEGORIES, items as sampleItems, users } from './data';
 import { communityActivity, findSwaps, wants as wantsItem } from './match';
-import { shrink } from './image';
+import { edgeFill, shrink } from './image';
 import Snow from './Snow';
 import Santa from './Santa';
 import { addGift, auth, authError, cloud, googleOn, load, onRedirect, removeGift, saveState } from './cloud';
@@ -16,10 +16,17 @@ const HeroScene = lazy(() => import('./HeroScene'));
 const ICONS = {
   kitchen: CookingPot, 'home decor': Lamp, electronics: Headphones, clothing: Shirt,
   books: BookOpen, toys: Puzzle, beauty: Wind, other: Gift,
+  'gift card': CreditCard, subscription: Tv, 'game code': Gamepad2, 'other digital': Ticket,
 };
 const rupees = ([lo, hi]) =>
   `≈ ₹${lo.toLocaleString('en-IN')}${hi > lo ? `–${hi.toLocaleString('en-IN')}` : ''}`;
 const nameOf = (id) => users.find((u) => u.id === id)?.name;
+// Digital gifts (gift cards, vouchers, codes): exact balance, optional expiry month 'YYYY-MM'.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const thisMonth = () => new Date().toISOString().slice(0, 7);
+const isDigital = (it) => it.kind === 'digital';
+const expired = (it) => isDigital(it) && Boolean(it.expires) && it.expires < thisMonth();
+const monthLabel = (ym) => `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}`;
 const ownerOf = (item) => users.find((u) => u.id === item.ownerId);
 const orList = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words.at(-1)}` : words[0]);
 
@@ -29,14 +36,22 @@ const flash = (el) => {
   el.classList.add('flash');
 };
 
+// Local mode keeps your things in this browser. With AWS on, your account is the only copy: nothing is cached
+// here, so photos can't fill the browser's storage and the last person's gifts never show for the next one.
 function useStored(key, initial) {
   const [value, setValue] = useState(() => {
+    if (cloud) { localStorage.removeItem(key); return initial; } // clear what older versions cached
     try { return JSON.parse(localStorage.getItem(key)) ?? initial; } catch { return initial; }
   });
+  const [full, setFull] = useState(false);
   useEffect(() => {
-    try { localStorage.setItem(key, JSON.stringify(value)); }
-    catch { alert("Couldn't save. Browser storage is full: remove a gift and try again."); }
+    if (cloud) return;
+    try { localStorage.setItem(key, JSON.stringify(value)); setFull(false); }
+    catch { setFull(true); }
   }, [key, value]);
+  useEffect(() => {
+    if (full) console.warn(`Browser storage is full; "${key}" isn't saved on this device.`);
+  }, [full, key]);
   return [value, setValue];
 }
 
@@ -52,7 +67,6 @@ export default function App() {
   const [syncError, setSyncError] = useState('');
   const lastSaved = useRef('');
   const [view, setView] = useState('browse');
-  const [personId, setPersonId] = useState(null); // People tab: whose profile is open
   const [notice, setNotice] = useState(''); // why we sent you to sign up
   const [toast, setToast] = useState(null); // short confirmation after login, sign-up or log out
   const say = (text) => setToast({ text, id: Date.now() });
@@ -70,8 +84,18 @@ export default function App() {
     ...Object.values(deals).filter((d) => d.stage !== 'proposed').flatMap((d) => d.gives.map((g) => g.item)),
     ...Object.entries(requests).filter(([, r]) => r.stage === 'accepted' || r.stage === 'received').map(([id]) => id), // free gifts given to you
   ]), [deals, requests]);
-  const market = useMemo(() => allItems.filter((i) => !locked.has(i.id)), [allItems, locked]);
-  const { swaps, free } = useMemo(() => findSwaps('me', people, market), [people, market]);
+  const market = useMemo(() => allItems.filter((i) => !locked.has(i.id) && !expired(i)), [allItems, locked]);
+  // Same city first: a ₹600 gift isn't worth a courier across India, so a hand-over nearby wins.
+  const myCity = account?.city?.trim().toLowerCase();
+  const near = (person) => Boolean(myCity) && person?.city?.toLowerCase() === myCity;
+  const { swaps, free } = useMemo(() => {
+    const found = findSwaps('me', people, market);
+    const rank = (p) => (near(p) ? 0 : 1);
+    return {
+      swaps: [...found.swaps].sort((a, b) => rank(a.gives[1].from) - rank(b.gives[1].from)),
+      free: [...found.free].sort((a, b) => rank(ownerOf(a)) - rank(ownerOf(b))),
+    };
+  }, [people, market, myCity]);
   const activity = useMemo(() => communityActivity(people, market), [people, market]);
   const itemById = useMemo(() => Object.fromEntries(allItems.map((i) => [i.id, i])), [allItems]);
 
@@ -131,10 +155,9 @@ export default function App() {
     .sort((a, b) => b.r.at - a.r.at);
 
   // Gifts still with their owner: not swapped away, not already given to you.
-  const available = sampleItems.filter((i) => dealOf.get(i.id)?.stage !== 'done' && requests[i.id]?.stage !== 'received');
+  const available = sampleItems.filter((i) => dealOf.get(i.id)?.stage !== 'done' && requests[i.id]?.stage !== 'received' && !expired(i));
   const swapFor = new Map();
   for (const sw of shownSwaps) for (const g of sw.gives) if (g.to.id === 'me' && !swapFor.has(g.item.id)) swapFor.set(g.item.id, sw);
-  const swapsWith = new Set(swaps.map((sw) => sw.gives[1].from.id));
   const listed = mine.filter((i) => !i.giveaway);
 
   const propose = (sw) => setDeals((d) => ({
@@ -269,18 +292,24 @@ export default function App() {
     if (el) flash(el);
   };
   // Asking needs an account; without one, go sign up and say why.
-  const signedIn = (fn, why) => (...args) => {
-    if (signedUp) return fn(...args);
-    setNotice(why);
+  // Asking needs an account. The gift you tapped is remembered (in sessionStorage, so it survives the trip to
+  // Google and back) and named on the sign-up screen; once you're in, its note dialog opens by itself.
+  const askFor = (kind) => (item) => {
+    if (signedUp) return setAsking({ item, send: kind === 'want' ? want : request });
+    sessionStorage.setItem('regift.pending', JSON.stringify({ id: item.id, kind }));
+    setNotice(`Create your account to ask ${ownerOf(item).name} for the ${isDigital(item) ? item.title : item.title.toLowerCase()}.`);
     go('account');
   };
+  useEffect(() => {
+    if (!signedUp) return;
+    const pending = JSON.parse(sessionStorage.getItem('regift.pending') ?? 'null');
+    sessionStorage.removeItem('regift.pending');
+    const item = pending && itemById[pending.id];
+    if (item && !requests[item.id]) setTimeout(() => setAsking({ item, send: pending.kind === 'want' ? want : request }), 900);
+  }, [signedUp]);
   const card = {
     wants, requests, swapFor, me: people[0], onSwap: showSwap,
-    req: {
-      request: signedIn((item) => setAsking({ item, send: request }), 'Create your account to ask for gifts.'),
-      want: signedIn((item) => setAsking({ item, send: want }), 'Create your account to ask for gifts.'),
-      cancelRequest, dropWant,
-    },
+    req: { request: askFor('request'), want: askFor('want'), cancelRequest, dropWant },
   };
 
   // Mount the WebGL hero only on desktop with a mouse; it crossfades in once the intro is done.
@@ -296,7 +325,8 @@ export default function App() {
       const tl = gsap.timeline({ defaults: { ease: 'expo.out' } });
       tl.from('.hero-title .ln > *', { yPercent: 110, duration: 1, stagger: 0.08 })
         .from('.disc', { scale: 0.6, duration: 0.9, ease: 'back.out(1.4)' }, '-=0.8')
-        .fromTo('.hero-img, .hero-lights', { clipPath: 'inset(100% 0% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.2, ease: 'power3.inOut' }, '-=0.7')
+        // clearProps: a leftover clip-path cuts the stack's drop-shadow off at the image's rectangle, which shows as a pale box.
+        .fromTo('.hero-img, .hero-lights', { clipPath: 'inset(100% 0% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.2, ease: 'power3.inOut', clearProps: 'clipPath' }, '-=0.7')
         .from('.hero .lead, .hero .actions > *', { y: 16, autoAlpha: 0, duration: 0.6, stagger: 0.06, ease: 'power3.out' }, '-=0.6');
       // The tag swings on its string on desktop; on phones it's a pill that just rises in.
       if (matchMedia('(min-width: 768px)').matches) {
@@ -309,7 +339,9 @@ export default function App() {
       gsap.timeline({ scrollTrigger: { trigger: hero.current, start: 'top top', end: 'bottom top', scrub: 0.6 } })
         .to('.hero-img, .hero-lights, .gl', { y: -90, ease: 'none' }, 0)
         .to('.hero-title', { yPercent: -20, ease: 'none' }, 0)
-        .to('.disc', { scale: 1.15, ease: 'none' }, 0);
+        // Explicit start: the intro grows the disc from 0.6, and a plain .to() would record a mid-intro size
+        // if the page scrolls during the intro (restored scroll, the jump to Account after login), then shrink to it at the top.
+        .fromTo('.disc', { scale: 1 }, { scale: 1.15, ease: 'none', immediateRender: false }, 0);
     });
   }, { scope: hero });
 
@@ -318,19 +350,26 @@ export default function App() {
     const mm = gsap.matchMedia();
     mm.add('(prefers-reduced-motion: no-preference)', () => {
       const els = gsap.utils.toArray('[data-reveal]');
-      gsap.set(els, { y: 24, autoAlpha: 0 });
+      // Opacity only, never visibility: hidden content would drop out of the tab order and the accessibility tree.
+      gsap.set(els, { y: 24, opacity: 0 });
       ScrollTrigger.batch(els, {
         start: 'top 88%',
         once: true,
-        onEnter: (batch) => gsap.to(batch, { y: 0, autoAlpha: 1, duration: 0.7, ease: 'power3.out', stagger: 0.06 }),
+        onEnter: (batch) => gsap.to(batch, { y: 0, opacity: 1, duration: 0.7, ease: 'power3.out', stagger: 0.06 }),
       });
+      // Tabbing onto something not yet revealed shows it at once.
+      const onFocus = (e) => {
+        const el = e.target.closest('[data-reveal]');
+        if (el) gsap.to(el, { y: 0, opacity: 1, duration: 0.2, overwrite: true });
+      };
+      main.current.addEventListener('focusin', onFocus);
+      return () => main.current?.removeEventListener('focusin', onFocus);
     });
     ScrollTrigger.refresh();
   }, { scope: main, dependencies: [view], revertOnUpdate: true });
 
   const tabs = [
     ['browse', 'Browse'],
-    ['people', 'People'],
     ['list', 'List a gift'],
     ['account', signedUp || user ? 'Account' : cloud ? 'Log in' : 'Sign up', swaps.length + free.length],
   ];
@@ -368,14 +407,7 @@ export default function App() {
       </header>
 
       <main ref={main} id="app" className="wrap app">
-        {view === 'browse' && <Browse available={available} card={card} />}
-        {view === 'people' && (personId ? (
-          <Person person={users.find((u) => u.id === personId)} available={available} listed={listed} card={card}
-            swapWith={swaps.find((sw) => sw.gives[1].from.id === personId)} onBack={() => setPersonId(null)}
-            onList={() => go('list')} />
-        ) : (
-          <People available={available} listed={listed} swapsWith={swapsWith} onOpen={(id) => { setPersonId(id); go('people'); }} />
-        ))}
+        {view === 'browse' && <Browse available={available} card={card} city={account?.city} />}
         {syncError && <p className="notice sync-error" role="alert">{syncError}</p>}
         {view === 'list' && (signedUp
           ? <ListGift onAdd={(it) => { listGift(it); go('account'); }} />
@@ -389,7 +421,8 @@ export default function App() {
               <Requests rows={requestRows} req={{ stepRequest, cancelRequest, dropWant }} deal={{ propose }}
                 listed={listed.length} onList={() => go('list')} onSwap={showSwap} />
             )}
-            <MyGifts mine={mine} received={received} dealOf={dealOf}
+            <MyGifts mine={mine} received={received} dealOf={dealOf} onSwap={showSwap} near={near}
+              swapOf={new Map(swaps.filter((sw) => !deals[sw.id]).map((sw) => [sw.gives[0].item.id, sw]))}
               remove={removeMine} onList={() => go('list')} />
           </Account>
         ) : signUpView(notice))}
@@ -412,6 +445,7 @@ function AskDialog({ item, onSend, onClose }) {
   const ref = useRef(null);
   const [note, setNote] = useState('');
   const owner = ownerOf(item);
+  const what = isDigital(item) ? item.title : item.title.toLowerCase(); // keep brand names like Spotify as they are
   useEffect(() => { ref.current.showModal(); }, []);
   const submit = (e) => {
     e.preventDefault();
@@ -421,7 +455,7 @@ function AskDialog({ item, onSend, onClose }) {
   return (
     <dialog ref={ref} className="panel ask-dialog" onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}>
       <form onSubmit={submit}>
-        <h3>{item.giveaway ? `Ask ${owner.name} for the ${item.title.toLowerCase()}` : `Tell ${owner.name} you want the ${item.title.toLowerCase()}`}</h3>
+        <h3>{item.giveaway ? `Ask ${owner.name} for the ${what}` : `Tell ${owner.name} you want the ${what}`}</h3>
         <label className="field">
           <span className="label">Add a note (optional)</span>
           <textarea autoFocus rows={3} maxLength={NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)}
@@ -542,7 +576,10 @@ function Counter({ value }) {
   return <span ref={ref}>0</span>;
 }
 
-const blank = { title: '', category: 'kitchen', lo: '', hi: '', condition: 'Unopened', giftedBy: '', giveaway: false, note: '' };
+const blank = {
+  kind: 'physical', title: '', category: 'kitchen', lo: '', hi: '', condition: 'Unopened', giftedBy: '', giveaway: false, note: '',
+  balance: '', expMonth: '', expYear: '',
+};
 const NOTE_MAX = 200;
 
 function ListGift({ onAdd }) {
@@ -561,16 +598,23 @@ function ListGift({ onAdd }) {
       setError("Couldn't read that photo. Try a JPG or PNG.");
     }
   }
+  const digital = form.kind === 'digital';
+  const setKind = (kind) => setForm({ ...form, kind, category: kind === 'digital' ? DIGITAL_CATEGORIES[0] : CATEGORIES[0] });
+  const years = Array.from({ length: 6 }, (_, i) => String(new Date().getFullYear() + i));
   function submit(e) {
     e.preventDefault();
-    const lo = Number(form.lo), hi = Number(form.hi || form.lo);
+    const expires = digital && form.expMonth ? `${form.expYear || years[0]}-${form.expMonth}` : null;
+    if (expires && expires < thisMonth()) return setError('That one has already expired, so nobody could use it.');
+    const lo = Number(digital ? form.balance : form.lo), hi = Number(digital ? form.balance : form.hi || form.lo);
     onAdd({
       id: crypto.randomUUID(), ownerId: 'me', photo, title: form.title.trim(), category: form.category,
-      value: [Math.min(lo, hi), Math.max(lo, hi)], condition: form.condition,
+      value: [Math.min(lo, hi), Math.max(lo, hi)], condition: digital ? null : form.condition,
       giftedBy: form.giftedBy || null, giveaway: form.giveaway, note: form.note.trim() || null,
+      kind: form.kind, expires,
     });
     setForm(blank);
     setPhoto(null);
+    setError('');
   }
 
   return (
@@ -578,18 +622,23 @@ function ListGift({ onAdd }) {
       <div className="section-head" data-reveal>
         <h2>List a gift</h2>
         <img className="head-art" src="/watch.webp" alt="" />
+        {/* In the heading row, so switching kinds never makes the form taller. */}
+        <div className="seg kind-seg" role="group" aria-label="What kind of gift">
+          <button type="button" aria-pressed={!digital} onClick={() => setKind('physical')}>Physical</button>
+          <button type="button" aria-pressed={digital} onClick={() => setKind('digital')}><span className="wide-only">Gift card / </span>Digital</button>
+        </div>
       </div>
       <form className="panel list-form" onSubmit={submit} data-reveal>
         {/* Desktop: photo and note share the left column so the fields stay three rows and the form fits one screen. */}
         <div className="photo-col">
         <label
-          className={`drop ${dragging ? 'over' : ''}`}
+          className={`drop ${dragging ? 'over' : ''} ${photo ? 'has-photo' : ''}`}
           onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
           onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files[0]); }}
         >
           <input type="file" accept="image/*" className="sr-only" onChange={(e) => pick(e.target.files[0])} />
-          {photo ? <img src={photo} alt="Your gift" /> : (
+          {photo ? <><Photo src={photo} alt="Your gift" /><span className="drop-change"><ImagePlus size={16} /> Change photo</span></> : (
             <span><ImagePlus size={36} strokeWidth={1.5} /><br />Drop a photo or <u>browse</u></span>
           )}
         </label>
@@ -603,13 +652,29 @@ function ListGift({ onAdd }) {
         <div className="fields">
           {error && <p className="error" role="alert">{error}</p>}
           <Field label="What is it?" span={4}>
-            <input required value={form.title} onChange={set('title')} placeholder="Pressure cooker, 3 litre" />
+            <input required value={form.title} onChange={set('title')} placeholder={digital ? 'Amazon gift card' : 'Pressure cooker, 3 litre'} />
           </Field>
           <Field label="Category" span={2}>
             <select value={form.category} onChange={set('category')} data-lenis-prevent>
-              {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+              {(digital ? DIGITAL_CATEGORIES : CATEGORIES).map((c) => <option key={c} value={c}>{c[0].toUpperCase() + c.slice(1)}</option>)}
             </select>
           </Field>
+          {digital ? (<>
+          <Field label="Balance (₹)" span={2}>
+            <input required type="number" min="1" inputMode="numeric" value={form.balance} onChange={set('balance')} />
+          </Field>
+          <Field label="Expires" span={4}>
+            <span className="pair-inline">
+              <select aria-label="Expiry month" value={form.expMonth} onChange={set('expMonth')} data-lenis-prevent>
+                <option value="">No expiry</option>
+                {MONTHS.map((m, i) => <option key={m} value={String(i + 1).padStart(2, '0')}>{m}</option>)}
+              </select>
+              <select aria-label="Expiry year" value={form.expYear || years[0]} onChange={set('expYear')} disabled={!form.expMonth} data-lenis-prevent>
+                {years.map((y) => <option key={y}>{y}</option>)}
+              </select>
+            </span>
+          </Field>
+          </>) : (<>
           <Field label="Condition" span={2}>
             <select value={form.condition} onChange={set('condition')} data-lenis-prevent>
               {CONDITIONS.map((c) => <option key={c}>{c}</option>)}
@@ -621,6 +686,7 @@ function ListGift({ onAdd }) {
           <Field label="Value to (₹)" span={2}>
             <input type="number" min="0" inputMode="numeric" value={form.hi} onChange={set('hi')} />
           </Field>
+          </>)}
           <Field label="Who gave it to you?" hint={<><EyeOff size={14} /> They won't see this listing.</>} span={6}>
             <select value={form.giftedBy} onChange={set('giftedBy')} data-lenis-prevent>
               <option value="">Someone not on The Real Santa</option>
@@ -686,7 +752,7 @@ function Requests({ rows, req, deal, listed, onList, onSwap }) {
           if (r.stage === 'sent') next = <span>Delivered to {owner.name}. Waiting for them to see it…</span>;
           else if (free && r.stage === 'seen') next = <span>{owner.name} saw it and is deciding…</span>;
           else if (free && r.stage === 'accepted') next = (
-            <><span>{owner.name} said yes. Collect it, or they'll send it to you.</span>
+            <><span>{owner.name} said yes. {isDigital(item) ? "They'll share the code with you directly." : "Collect it, or they'll send it to you."}</span>
               <button className="btn primary sm" onClick={() => req.stepRequest(id, 'received')}>Mark received</button></>
           );
           else if (free) next = <span>Received from {owner.name}.</span>;
@@ -735,7 +801,7 @@ function Requests({ rows, req, deal, listed, onList, onSwap }) {
   );
 }
 
-function MyGifts({ mine, received, dealOf, remove, onList }) {
+function MyGifts({ mine, received, dealOf, swapOf, onSwap, near, remove, onList }) {
   const status = { proposed: 'Swap proposed', accepted: 'Swapping', sent: 'On its way', done: 'Swapped' };
   return (
     <section>
@@ -748,15 +814,26 @@ function MyGifts({ mine, received, dealOf, remove, onList }) {
             const d = dealOf.get(it.id);
             const other = d?.gives.find((g) => g.from.id === 'me' && g.item.id === it.id)?.to.name;
             const busy = d && d.stage !== 'proposed';
+            // Who'd use it: a swap you could propose, or else everyone whose wants match it.
+            const gone = expired(it);
+            const sw = !other && !gone && swapOf.get(it.id);
+            const fans = other || sw || gone ? [] : users.filter((u) => wantsItem(u, it)).sort((a, b) => near(b) - near(a)).map((u) => u.name);
             return (
               <article key={it.id} className={`tag item ${d?.stage === 'done' ? 'gone' : ''}`} data-reveal>
                 <Thumb item={it} />
                 <h3>{it.title}</h3>
-                <p className="meta">{it.condition} · <span className="nowrap">{rupees(it.value)}</span></p>
+                <ItemMeta it={it} />
                 {it.note && <p className="note" title={it.note}>“{it.note}”</p>}
-                {(it.giftedBy || other) && (
+                {(it.giftedBy || other || sw || gone || fans.length > 0) && (
                   <p className="pills">
-                    {other && <span className="pill ready"><Repeat size={14} /> {status[d.stage]} · {other}</span>}
+                    {gone && <span className="pill expired"><Clock size={14} /> Expired: nobody can use it now</span>}
+                    {other && <span className="pill ready"><Repeat size={14} /> {d.stage === 'sent' && isDigital(it) ? 'Code shared' : status[d.stage]} · {other}</span>}
+                    {sw && (
+                      <button type="button" className="pill ready" onClick={() => onSwap(sw.id)}>
+                        <Repeat size={14} /> Swap possible with {sw.gives[0].to.name}
+                      </button>
+                    )}
+                    {fans.length > 0 && <span className="pill"><Heart size={14} /> Wanted by {orList(fans).replace(' or ', ' and ')}</span>}
                     {it.giftedBy && <span className="pill"><EyeOff size={14} /> Hidden from {nameOf(it.giftedBy)}</span>}
                   </p>
                 )}
@@ -830,7 +907,7 @@ function GiftCard({ it, card }) {
       <Thumb item={it} />
       <h3>{it.title}</h3>
       <p className="meta">{o.name} · {o.city}</p>
-      <p className="meta">{it.condition} · <span className="nowrap">{rupees(it.value)}</span></p>
+      <ItemMeta it={it} />
       {it.note && <p className="note" title={it.note}>“{it.note}”</p>}
       {button}
     </article>
@@ -838,20 +915,25 @@ function GiftCard({ it, card }) {
 }
 
 // Every gift other people have listed, searchable.
-function Browse({ available, card }) {
+function Browse({ available, card, city }) {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('all');
   const [freeOnly, setFreeOnly] = useState(false);
-  const cats = ['all', ...new Set(sampleItems.map((i) => i.category))];
+  const [nearOnly, setNearOnly] = useState(false);
+  // Filtering moves cards up the page; re-measure so ones not yet revealed fade in where they now are.
+  useEffect(() => { ScrollTrigger.refresh(); }, [q, cat, freeOnly, nearOnly]);
+  const inCity = (i) => Boolean(city) && ownerOf(i).city.toLowerCase() === city.trim().toLowerCase();
+  const cats = ['all', ...new Set(sampleItems.filter((i) => !isDigital(i)).map((i) => i.category)), 'digital'];
   const query = q.trim().toLowerCase();
   const shown = available.filter((i) => {
     const o = ownerOf(i);
     return i.giftedBy !== 'me' // never show you a gift you gave
-      && (cat === 'all' || i.category === cat)
+      && (cat === 'all' || (cat === 'digital' ? isDigital(i) : i.category === cat))
       && (!freeOnly || i.giveaway)
+      && (!nearOnly || inCity(i))
       && (!query || `${i.title} ${i.category} ${o.name} ${o.city}`.toLowerCase().includes(query));
-  });
-  const clear = () => { setQ(''); setCat('all'); setFreeOnly(false); };
+  }).sort((a, b) => inCity(b) - inCity(a)); // your city first
+  const clear = () => { setQ(''); setCat('all'); setFreeOnly(false); setNearOnly(false); };
   return (
     <section>
       <h2 data-reveal>Browse gifts</h2>
@@ -860,16 +942,25 @@ function Browse({ available, card }) {
           <Search size={18} />
           <input type="search" aria-label="Search gifts" placeholder="Search headphones, lamp, Pune…"
             value={q} onChange={(e) => setQ(e.target.value)} />
+          {q && <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQ('')}><X size={16} /></button>}
         </label>
         <div className="filters" role="group" aria-label="Filter gifts">
-          {cats.map((c) => (
-            <button key={c} type="button" className="filter" aria-pressed={cat === c} onClick={() => setCat(c)}>
-              {c === 'all' ? 'All' : c}
+          {/* "Free only" right after "All", so it's never off-screen at the end of the row on phones. */}
+          {cats.map((c, n) => (<Fragment key={c}>
+            <button type="button" className="filter" aria-pressed={cat === c} onClick={() => setCat(c)}>
+              {c === 'all' ? 'All' : c === 'digital' ? 'Gift cards and digital' : c[0].toUpperCase() + c.slice(1)}
             </button>
-          ))}
-          <button type="button" className="filter free" aria-pressed={freeOnly} onClick={() => setFreeOnly(!freeOnly)}>
-            Free only
-          </button>
+            {n === 0 && (
+              <><button type="button" className="filter free" aria-pressed={freeOnly} onClick={() => setFreeOnly(!freeOnly)}>
+                Free only
+              </button>
+              {city && (
+                <button type="button" className="filter near" aria-pressed={nearOnly} onClick={() => setNearOnly(!nearOnly)}>
+                  <MapPin size={14} /> In {city}
+                </button>
+              )}</>
+            )}
+          </Fragment>))}
         </div>
       </div>
       <p className="result-count" aria-live="polite">{shown.length} {shown.length === 1 ? 'gift' : 'gifts'}</p>
@@ -890,72 +981,6 @@ function Avatar({ name, i = 0, big }) {
 }
 
 // Everyone in the community: what they want and what they have.
-function People({ available, listed, swapsWith, onOpen }) {
-  return (
-    <section>
-      <h2 data-reveal>People</h2>
-      <div className="people-grid">
-        {users.map((u, i) => {
-          const has = available.filter((it) => it.ownerId === u.id && it.giftedBy !== 'me');
-          const wantsYours = listed.filter((it) => wantsItem(u, it));
-          return (
-            <button key={u.id} type="button" className="tag person-card" onClick={() => onOpen(u.id)} data-reveal>
-              <span className="person-top">
-                <Avatar name={u.name} i={i} />
-                <span><strong>{u.name}</strong><span className="meta">{u.city}</span></span>
-              </span>
-              <span className="label">Wants</span>
-              <span className="mini-chips">{u.wants.map((w) => <span key={w}>{w}</span>)}</span>
-              <span className="label">Has</span>
-              <span className="has-row">
-                {has.length ? has.map((it) => <Thumb key={it.id} item={it} tiny />) : <span className="meta">Nothing right now</span>}
-              </span>
-              {swapsWith.has(u.id) ? <span className="pill ready"><Repeat size={14} /> Swap possible</span>
-                : wantsYours.length > 0 && <span className="pill">Wants your {wantsYours[0].title}</span>}
-            </button>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-function Person({ person, available, listed, card, swapWith, onBack, onList }) {
-  const i = users.indexOf(person);
-  const items = available.filter((it) => it.ownerId === person.id && it.giftedBy !== 'me');
-  const yoursTheyWant = listed.filter((it) => wantsItem(person, it));
-  return (
-    <section>
-      <button type="button" className="back" onClick={onBack} data-reveal><ArrowLeft size={18} /> All people</button>
-      <header className="profile" data-reveal>
-        <Avatar name={person.name} i={i} big />
-        <div><h2>{person.name}</h2><p className="meta">{person.city}</p></div>
-      </header>
-      <div className="profile-grid" data-reveal>
-        <div className="panel">
-          <h3>Looking for</h3>
-          <div className="mini-chips">{person.wants.map((w) => <span key={w}>{w}</span>)}</div>
-        </div>
-        <div className="panel">
-          <h3>From you</h3>
-          {yoursTheyWant.length ? (
-            <p>{person.name} would take your <b>{orList(yoursTheyWant.map((it) => it.title))}</b>.
-              {swapWith && <> <button type="button" className="link" onClick={() => card.onSwap(swapWith.id)}>View swap</button></>}</p>
-          ) : (
-            <p>Nothing you've listed yet. <button type="button" className="link" onClick={onList}>List a gift</button></p>
-          )}
-        </div>
-      </div>
-      <h2 data-reveal>{person.name}'s gifts</h2>
-      {items.length ? (
-        <div className="grid">{items.map((it) => <GiftCard key={it.id} it={it} card={card} />)}</div>
-      ) : (
-        <p className="meta" data-reveal>Nothing listed right now.</p>
-      )}
-    </section>
-  );
-}
-
 // Sign-up and login share one stage: the form on the left, Santa on the right reacting to it.
 function AuthShell({ title, santa, children }) {
   return (
@@ -1083,7 +1108,7 @@ function CloudAuth({ notice, onSignedIn }) {
             Step {step} of 3 · {step === 1 ? 'Your account' : 'Confirm email'}
           </p>
         )}
-        {notice && mode !== 'confirm' && <p className="notice">{notice}</p>}
+        {notice && mode !== 'confirm' && <p className="notice" role="status">{notice}</p>}
         {info && <p className="info" role="status">{info}</p>}
         {googleOn && (mode === 'signup' || mode === 'login') && (
           <>
@@ -1163,6 +1188,8 @@ function SignUp({ notice, initial, suggest, onDone }) {
   const [city, setCity] = useState(initial?.city ?? '');
   const [done, setDone] = useState(false);
   const cities = [...new Set(users.map((u) => u.city))];
+  const typed = city.trim().toLowerCase();
+  const cityIdeas = cities.some((c) => c.toLowerCase() === typed) ? [] : cities.filter((c) => c.toLowerCase().startsWith(typed)).slice(0, 5);
   const first = name.trim().split(/\s+/)[0];
   const submit = async (e) => {
     e.preventDefault();
@@ -1174,14 +1201,19 @@ function SignUp({ notice, initial, suggest, onDone }) {
   };
   const body = (
     <form className="panel signup auth-card" data-reveal onSubmit={submit}>
-      {notice && <p className="notice">{notice}</p>}
+      {notice && <p className="notice" role="status">{notice}</p>}
       <label className="field"><span className="label">Your name</span>
         <input required value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
       </label>
       <label className="field"><span className="label">City</span>
-        <input required list="cities" value={city} onChange={(e) => setCity(e.target.value)} autoComplete="address-level2" />
-        <datalist id="cities">{cities.map((c) => <option key={c} value={c} />)}</datalist>
+        <input required value={city} onChange={(e) => setCity(e.target.value)} autoComplete="address-level2" />
       </label>
+      {/* Our own city suggestions: a native <datalist> popup can't be styled. */}
+      {cityIdeas.length > 0 && (
+        <p className="want-ideas city-ideas">
+          {cityIdeas.map((c) => <button key={c} type="button" className="chip ghost" onClick={() => setCity(c)}>{c}</button>)}
+        </p>
+      )}
       <button className="btn primary" disabled={done}>{done ? 'You’re in!' : initial ? 'Save' : cloud ? 'Continue' : 'Create account'}</button>
       {!cloud && <p className="demo-note left">Saved on this device only until AWS sign-in is connected.</p>}
     </form>
@@ -1268,7 +1300,7 @@ function SwapList({ swaps, deal }) {
     mm.add('(prefers-reduced-motion: no-preference)', () => {
       gsap.utils.toArray('.swap').forEach((card) => {
         const tl = gsap.timeline({ scrollTrigger: { trigger: card, start: 'top 80%', once: true } });
-        tl.from(card.querySelectorAll('.step'), { autoAlpha: 0, y: 12, duration: 0.5, stagger: 0.12, ease: 'power3.out' })
+        tl.from(card.querySelectorAll('.step'), { opacity: 0, y: 12, duration: 0.5, stagger: 0.12, ease: 'power3.out' })
           .from(card.querySelectorAll('.arrow svg'), { rotate: -180, scale: 0, duration: 0.6, ease: 'back.out(2)' }, '-=0.25');
       });
     });
@@ -1284,8 +1316,10 @@ function SwapList({ swaps, deal }) {
           const at = STAGES.indexOf(sw.stage);
           const status = {
             proposed: <><Clock size={16} /> Waiting for {other.name} to accept…</>,
-            accepted: <><Check size={16} /> {other.name} accepted. Send your {yours.item.title} to {other.name} in {other.city}.</>,
-            sent: <><Truck size={16} /> Sent. Waiting for {other.name}'s {theirs.item.title}…</>,
+            accepted: isDigital(yours.item)
+              ? <><Check size={16} /> {other.name} accepted. Share your {yours.item.title} code with {other.name} directly. We never store codes.</>
+              : <><Check size={16} /> {other.name} accepted. Send your {yours.item.title} to {other.name} in {other.city}.</>,
+            sent: <><Truck size={16} /> {isDigital(yours.item) ? 'Code shared' : 'Sent'}. Waiting for {other.name}'s {theirs.item.title}…</>,
             done: <><Gift size={16} /> Swap complete. You got {other.name}'s {theirs.item.title}.</>,
           }[sw.stage];
           return (
@@ -1317,7 +1351,7 @@ function SwapList({ swaps, deal }) {
                 {status && <p key={sw.stage} className="swap-status" aria-live="polite">{status}</p>}
                 {!sw.stage && <button className="btn primary" onClick={() => deal.propose(sw)}>Propose swap</button>}
                 {sw.stage === 'proposed' && <button className="btn" onClick={() => deal.withdraw(sw.id)}>Withdraw</button>}
-                {sw.stage === 'accepted' && <button className="btn primary" onClick={() => deal.advance(sw.id, 'sent')}>I've sent it</button>}
+                {sw.stage === 'accepted' && <button className="btn primary" onClick={() => deal.advance(sw.id, 'sent')}>{isDigital(sw.gives[0].item) ? "I've shared the code" : "I've sent it"}</button>}
               </footer>
               {sw.stage && sw.stage !== 'done' && <p className="demo-note">Demo: sample people reply automatically.</p>}
             </article>
@@ -1342,7 +1376,36 @@ function Thumb({ item, small, tiny }) {
   const Icon = ICONS[item.category] ?? Gift;
   return (
     <div className={`thumb ${small ? 'small' : ''} ${tiny ? 'tiny' : ''}`}>
-      {item.photo ? <img src={item.photo} alt="" /> : <Icon size={tiny ? 18 : small ? 28 : 40} strokeWidth={1.5} />}
+      {item.photo ? <Photo src={item.photo} /> : <Icon size={tiny ? 18 : small ? 28 : 40} strokeWidth={1.5} />}
+      {isDigital(item) && !small && !tiny && <span className="kind-tag">Digital</span>}
     </div>
+  );
+}
+
+// A photo shown whole, never cropped. The space around it takes the photo's own backdrop colour,
+// or a blurred copy of the photo when the backdrop is busy, so there are no empty bars.
+function Photo({ src, alt = '' }) {
+  const [fill, setFill] = useState(null);
+  useEffect(() => {
+    let live = true;
+    edgeFill(src).then((f) => live && setFill(f));
+    return () => { live = false; };
+  }, [src]);
+  return (
+    <span className="photo" style={fill?.color ? { background: fill.color } : undefined}>
+      {fill?.blur && <img className="photo-blur" src={src} alt="" aria-hidden="true" />}
+      <img className="photo-main" src={src} alt={alt} />
+    </span>
+  );
+}
+
+// Physical: condition and a value range. Digital: the exact balance and when it runs out.
+function ItemMeta({ it }) {
+  if (!isDigital(it)) return <p className="meta">{it.condition} · <span className="nowrap">{rupees(it.value)}</span></p>;
+  return (
+    <p className="meta">
+      <span className="nowrap">₹{it.value[0].toLocaleString('en-IN')} balance</span>
+      {' · '}{it.expires ? <span className={`nowrap ${expired(it) ? 'expired' : ''}`}>{expired(it) ? 'expired' : 'until'} {monthLabel(it.expires)}</span> : 'no expiry'}
+    </p>
   );
 }

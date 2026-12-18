@@ -26,7 +26,8 @@ Value is shown for information, never used to block a swap. Both people confirm 
 ### Layer 2: what makes it stand out (~4–5 h)
 - ~~3-way swaps~~ dropped (Dec 17): direct 2-way swaps only, simpler to explain
 - Browse tab with search and filters; "I want this" says what would make a swap
-- Accounts (name + city, on this device for the demo), People tab with everyone's wants and gifts, Account hub for swaps, requests, wants, gifts
+- Accounts (name + city, on this device for the demo), Account hub for swaps, requests, wants, gifts
+- ~~People tab~~ dropped (Dec 18): it repeated Browse and requests; "who wants your gift" now shows on your own gift cards
 - "Give away free" option; free items can complete swap cycles
 - Hide from the giver: the person who gave you a gift never sees it listed
 - Estimated value shown on both sides (information only); both people confirm

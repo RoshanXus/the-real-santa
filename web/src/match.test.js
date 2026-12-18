@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { communityActivity, findSwaps } from './match.js';
+import { communityActivity, findSwaps, wants } from './match.js';
 
 const users = [
   { id: 'me', wants: ['headphones', 'lamp'] },
@@ -52,4 +52,21 @@ test('community activity counts each cycle once and gives a giveaway to one pers
   assert.equal(cycles, 1); // me⇄rohan, seen from both sides, counted once
   assert.equal(moves.filter((m) => m.free).length, 1); // rohan and kabir both want the pan; only one gets it
   assert.equal(moves.length, 2 + 1);
+});
+
+test('wants match whole words, not pieces of words', () => {
+  const u = (w) => ({ id: 'x', wants: [w] });
+  assert.equal(wants(u('car'), item('s', 'a', 'Pashmina scarf', 'clothing')), false);
+  assert.equal(wants(u('art'), item('w', 'a', 'Smartwatch', 'electronics')), false);
+  assert.equal(wants(u('scarf'), item('s', 'a', 'Pashmina scarf', 'clothing')), true);
+});
+
+test('wants understand plurals and related words', () => {
+  const u = (w) => ({ id: 'x', wants: [w] });
+  assert.equal(wants(u('candles'), item('c', 'a', 'Scented candle set', 'home decor')), true);
+  assert.equal(wants(u('watch'), item('w', 'a', 'Smartwatch', 'electronics')), true);
+  assert.equal(wants(u('kitchen'), item('k', 'a', 'Pressure cooker', 'kitchen')), true);
+  assert.equal(wants(u('clothes'), item('k', 'a', 'Silk kurta', 'clothing')), true);
+  assert.equal(wants(u('gift card'), item('g', 'a', 'Amazon gift card', 'gift card')), true);
+  assert.equal(wants(u('decor'), item('l', 'a', 'Brass table lamp', 'home decor')), true);
 });

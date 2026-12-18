@@ -25,6 +25,8 @@ const schema = a.schema({
       giftedBy: a.string(),
       photo: a.string(),
       note: a.string(), // optional message from the lister to whoever gets it
+      kind: a.string(), // 'physical' (default) or 'digital': gift cards, vouchers, codes. The code itself is never stored.
+      expires: a.string(), // digital only: 'YYYY-MM', the last month it can be used
     })
     .authorization((allow) => [allow.owner()]),
 });

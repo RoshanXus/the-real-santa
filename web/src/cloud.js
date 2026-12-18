@@ -54,14 +54,34 @@ const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v ?? {});
 const toItem = (g) => ({
   id: g.id, ownerId: 'me', title: g.title, category: g.category, value: [g.valueLo ?? 0, g.valueHi ?? 0],
   condition: g.condition, giveaway: Boolean(g.giveaway), giftedBy: g.giftedBy ?? null, photo: g.photo ?? null, note: g.note ?? null,
+  kind: g.kind ?? 'physical', expires: g.expires ?? null,
 });
+
+// Amplify Data reports GraphQL problems (too big, wrong field, not allowed) as `errors` instead of throwing.
+// Throw them, so the app's catch shows "not saved" instead of pretending it worked.
+const must = async (call) => {
+  const res = await call;
+  if (res.errors?.length) throw new Error(res.errors[0].message);
+  return res.data;
+};
+// A list comes back a page at a time (DynamoDB stops at 1 MB, a few photos' worth): follow nextToken to the end.
+const all = async (model) => {
+  const rows = [];
+  let nextToken = null;
+  do {
+    const res = await model.list({ limit: 1000, nextToken });
+    if (res.errors?.length) throw new Error(res.errors[0].message);
+    rows.push(...res.data);
+    nextToken = res.nextToken;
+  } while (nextToken);
+  return rows;
+};
 
 // Everything you own, in one go: your profile/state row (created on first login) and your gifts.
 export async function load() {
-  const { data: rows, errors } = await db.UserState.list();
-  if (errors?.length) throw new Error(errors[0].message);
-  const row = rows[0] ?? (await db.UserState.create({ wants: [], requests: '{}', deals: '{}' })).data;
-  const { data: gifts } = await db.Gift.list({ limit: 1000 });
+  const rows = await all(db.UserState);
+  const row = rows[0] ?? (await must(db.UserState.create({ wants: [], requests: '{}', deals: '{}' })));
+  const gifts = await all(db.Gift);
   return {
     stateId: row.id,
     account: row.name ? { name: row.name, city: row.city } : null,
@@ -72,14 +92,14 @@ export async function load() {
   };
 }
 
-export const saveState = (id, { account, wants, requests, deals }) => db.UserState.update({
+export const saveState = (id, { account, wants, requests, deals }) => must(db.UserState.update({
   id, name: account?.name ?? null, city: account?.city ?? null, wants,
   requests: JSON.stringify(requests), deals: JSON.stringify(deals),
-});
+}));
 
-export const addGift = (it) => db.Gift.create({
+export const addGift = (it) => must(db.Gift.create({
   id: it.id, title: it.title, category: it.category, valueLo: it.value[0], valueHi: it.value[1],
-  condition: it.condition, giveaway: it.giveaway, giftedBy: it.giftedBy, photo: it.photo, note: it.note,
-});
+  condition: it.condition, giveaway: it.giveaway, giftedBy: it.giftedBy, photo: it.photo, note: it.note, kind: it.kind, expires: it.expires,
+}));
 
-export const removeGift = (id) => db.Gift.delete({ id });
+export const removeGift = (id) => must(db.Gift.delete({ id }));
