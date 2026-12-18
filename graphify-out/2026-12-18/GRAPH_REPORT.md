@@ -1,7 +1,7 @@
 # Graph Report - aws hackathon  (2026-12-18)
 
 ## Corpus Check
-- 27 files · ~24,114 words
+- 27 files · ~24,152 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 

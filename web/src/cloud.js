@@ -5,6 +5,7 @@ import {
 import 'aws-amplify/auth/enable-oauth-listener';
 import { Hub } from 'aws-amplify/utils';
 import { generateClient } from 'aws-amplify/data';
+import { getUrl, remove, uploadData } from 'aws-amplify/storage';
 
 // amplify_outputs.json is written by `npx ampx sandbox` (or a deploy). Until it exists the app runs
 // in local mode: same UI, data kept in this browser only.
@@ -54,8 +55,14 @@ const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v ?? {});
 const toItem = (g) => ({
   id: g.id, ownerId: 'me', title: g.title, category: g.category, value: [g.valueLo ?? 0, g.valueHi ?? 0],
   condition: g.condition, giveaway: Boolean(g.giveaway), giftedBy: g.giftedBy ?? null, photo: g.photo ?? null, note: g.note ?? null,
-  kind: g.kind ?? 'physical', expires: g.expires ?? null,
+  kind: g.kind ?? 'physical', expires: g.expires ?? null, taken: Boolean(g.taken),
 });
+// Someone else's gift: who listed it travels with it, since profiles are private.
+const toTheirs = (g) => ({
+  ...toItem(g), ownerId: g.owner, real: true,
+  person: { id: g.owner, name: g.ownerName || 'Someone', city: g.ownerCity || '', wants: [] },
+});
+const withPhoto = async (g, item) => (g.photoPath ? { ...item, photo: await photoUrl(g.photoPath) } : item);
 
 // Amplify Data reports GraphQL problems (too big, wrong field, not allowed) as `errors` instead of throwing.
 // Throw them, so the app's catch shows "not saved" instead of pretending it worked.
@@ -77,29 +84,133 @@ const all = async (model) => {
   return rows;
 };
 
-// Everything you own, in one go: your profile/state row (created on first login) and your gifts.
-export async function load() {
+// Who you are in ownership rules: the "owner" value Amplify stamps on your rows (<sub>::<username>).
+let me = null;
+const whoAmI = async (row) => {
+  if (row?.owner) return row.owner;
+  const u = await getCurrentUser();
+  return `${u.userId}::${u.username}`;
+};
+
+// Everything you own, in one go: your profile/state row (created on first login) and your gifts,
+// plus every other user's gifts still on the market.
+// One load at a time: two callers at once (React's dev mode runs effects twice; Google's return fires two events)
+// would both find no profile row on a first login and create two, and a later load could pick the empty one.
+let loading = null;
+export function load() {
+  // A failed load is often a passing blip, so try once more by itself before the app says it failed.
+  loading ??= loadOnce()
+    .catch(() => new Promise((r) => setTimeout(r, 1500)).then(loadOnce))
+    .finally(() => { loading = null; });
+  return loading;
+}
+async function loadOnce() {
   const rows = await all(db.UserState);
+  // If an older version did create two, use the filled-in, most recently saved one.
+  rows.sort((a, b) => Boolean(b.name) - Boolean(a.name) || (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
   const row = rows[0] ?? (await must(db.UserState.create({ wants: [], requests: '{}', deals: '{}' })));
+  me = await whoAmI(row);
   const gifts = await all(db.Gift);
+  const mine = gifts.filter((g) => g.owner === me);
   return {
+    me,
     stateId: row.id,
     account: row.name ? { name: row.name, city: row.city } : null,
     wants: row.wants ?? [],
+    place: { address: row.address ?? '', pin: row.pin ?? '' }, // private: your address for deliveries and pickups
     requests: json(row.requests),
     deals: json(row.deals),
-    mine: [...gifts].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(toItem),
+    mine: await Promise.all([...mine].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((g) => withPhoto(g, toItem(g)))),
+    community: await theirs(gifts),
   };
 }
+
+// Other people's gifts, newest first.
+async function theirs(gifts) {
+  // Taken ones too: Browse hides them, but an agreed swap still shows the listing (to compare with what arrives).
+  const open = gifts.filter((g) => g.owner !== me).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return Promise.all(open.map((g) => withPhoto(g, toTheirs(g))));
+}
+export const loadCommunity = async () => theirs(await all(db.Gift));
 
 export const saveState = (id, { account, wants, requests, deals }) => must(db.UserState.update({
   id, name: account?.name ?? null, city: account?.city ?? null, wants,
   requests: JSON.stringify(requests), deals: JSON.stringify(deals),
 }));
 
-export const addGift = (it) => must(db.Gift.create({
-  id: it.id, title: it.title, category: it.category, valueLo: it.value[0], valueHi: it.value[1],
-  condition: it.condition, giveaway: it.giveaway, giftedBy: it.giftedBy, photo: it.photo, note: it.note, kind: it.kind, expires: it.expires,
-}));
+// --- Photos (S3). One JPEG per gift at gifts/<identity id>/<gift id>.jpg; the Gift row keeps only that path.
+// The path is built from the gift id, so it can be deleted without looking it up first.
+const photoAt = (giftId) => ({ identityId }) => `gifts/${identityId}/${giftId}.jpg`;
 
-export const removeGift = (id) => must(db.Gift.delete({ id }));
+async function putPhoto(giftId, dataUrl) {
+  const blob = await (await fetch(dataUrl)).blob();
+  const { path } = await uploadData({ path: photoAt(giftId), data: blob, options: { contentType: 'image/jpeg' } }).result;
+  return path;
+}
+
+// A signed link the browser can show. It lasts an hour; the next load makes a fresh one.
+export const photoUrl = (path) => getUrl({ path, options: { expiresIn: 3600 } }).then((r) => r.url.toString()).catch(() => null);
+
+// Upload the photo first: if that fails, the gift isn't saved either, and the app says so.
+export async function addGift(it, account) {
+  const photoPath = it.photo ? await putPhoto(it.id, it.photo) : null;
+  return must(db.Gift.create({
+    id: it.id, title: it.title, category: it.category, valueLo: it.value[0], valueHi: it.value[1],
+    condition: it.condition, giveaway: it.giveaway, giftedBy: it.giftedBy, photoPath, note: it.note, kind: it.kind, expires: it.expires,
+    ownerName: account?.name ?? null, ownerCity: account?.city ?? null,
+  }));
+}
+
+// Promised in an agreed swap or giveaway: other people stop seeing it. A swap that falls through puts it back.
+export const setTaken = (id, taken = true) => must(db.Gift.update({ id, taken }));
+
+// Deleting a photo that isn't there is fine (S3 says OK), so gifts without one need no special case.
+export async function removeGift(id) {
+  await must(db.Gift.delete({ id }));
+  await remove({ path: photoAt(id) });
+}
+
+// --- Requests between two real users (the Ask model). Both people can read and update one.
+const ASK_FIELDS = [
+  'giftId', 'giftTitle', 'giftOwner', 'ownerName', 'asker', 'askerName', 'askerCity', 'note', 'status', 'offerId', 'offerTitle',
+  'giftKind', 'offerKind', 'askerAddress', 'ownerAddress',
+  'ownerProof', 'ownerCourier', 'ownerTracking', 'ownerCode', 'ownerSentAt',
+  'askerProof', 'askerCourier', 'askerTracking', 'askerCode', 'askerSentAt',
+  'askerGot', 'askerIssue', 'ownerGot', 'ownerIssue', 'ownerShip', 'askerShip', 'askerPin', 'ownerPin', 'askerDeposit', 'ownerDeposit',
+  'createdAt', 'updatedAt',
+];
+const toAsk = (a) => Object.fromEntries([['id', a.id], ...ASK_FIELDS.map((k) => [k, a[k] ?? null])]);
+
+// Live: the list now, then again on every change either person makes (AppSync subscriptions).
+// If the live connection fails, fall back to checking every 15 seconds. Returns a stop function.
+export function watchAsks(onChange, onError) {
+  let timer = null;
+  const poll = async () => {
+    try { onChange((await all(db.Ask)).map(toAsk)); } catch (e) { onError?.(e); }
+  };
+  const sub = db.Ask.observeQuery().subscribe({
+    next: ({ items }) => onChange(items.map(toAsk)),
+    error: (e) => {
+      console.warn('Live requests unavailable, checking every 15 s instead.', e);
+      poll();
+      timer = setInterval(poll, 15000);
+    },
+  });
+  return () => { sub.unsubscribe(); clearInterval(timer); };
+}
+
+export const sendAsk = (a) => must(db.Ask.create({ ...a, asker: me, status: 'sent', parties: [me, a.giftOwner] }));
+export const updateAsk = (id, fields) => must(db.Ask.update({ id, ...fields }));
+export const deleteAsk = (id) => must(db.Ask.delete({ id }));
+
+// Proof of dispatch: a photo of the actual item being packed, next to the request (readable by the other person).
+export async function putProof(askId, side, dataUrl) {
+  const blob = await (await fetch(dataUrl)).blob();
+  const { path } = await uploadData({
+    path: ({ identityId }) => `gifts/${identityId}/proof-${askId}-${side}.jpg`, data: blob, options: { contentType: 'image/jpeg' },
+  }).result;
+  return path;
+}
+
+// Your address, saved to your own profile row only (owner-only rules): never on a shared request.
+export const saveAddress = (id, { address, pin }) => must(db.UserState.update({ id, address, pin }));

@@ -1,14 +1,20 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight, BookOpen, CreditCard, Gamepad2, Ticket, Tv, Check, CheckCheck, Clock, CookingPot, Eye, EyeOff, Gift, Headphones, ImagePlus,
-  Heart, Lamp, LogOut, MapPin, PartyPopper, Puzzle, Repeat, Search, Shirt, Trash2, Truck, Wind, X,
+  ExternalLink, Lamp, LogOut, MapPin, PackageCheck, PartyPopper, Puzzle, Repeat, Search, Shirt, Trash2, TriangleAlert, Truck, Wind, X,
 } from 'lucide-react';
 import { CATEGORIES, CONDITIONS, DIGITAL_CATEGORIES, items as sampleItems, users } from './data';
 import { communityActivity, findSwaps, wants as wantsItem } from './match';
 import { edgeFill, shrink } from './image';
+import {
+  depositFor, DOOR_STEPS, journey, parseShip, payerOf, PICKUP_COURIERS, PICKUP_MS, pickupDays, quote, settle, SIZES, SLOTS, STEP_MS, trackingId,
+} from './shipping';
 import Snow from './Snow';
 import Santa from './Santa';
-import { addGift, auth, authError, cloud, googleOn, load, onRedirect, removeGift, saveState } from './cloud';
+import {
+  addGift, auth, authError, cloud, deleteAsk, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, saveState, sendAsk, setTaken,
+  updateAsk, saveAddress, watchAsks,
+} from './cloud';
 import { gsap, reducedMotion, richMotion, ScrollTrigger, scrollToEl, useGSAP, useLenis } from './motion';
 
 const HeroScene = lazy(() => import('./HeroScene'));
@@ -27,7 +33,8 @@ const thisMonth = () => new Date().toISOString().slice(0, 7);
 const isDigital = (it) => it.kind === 'digital';
 const expired = (it) => isDigital(it) && Boolean(it.expires) && it.expires < thisMonth();
 const monthLabel = (ym) => `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}`;
-const ownerOf = (item) => users.find((u) => u.id === item.ownerId);
+// A real user's gift carries its owner (person); a sample gift points at the sample community.
+const ownerOf = (item) => item.person ?? users.find((u) => u.id === item.ownerId);
 const orList = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words.at(-1)}` : words[0]);
 
 const flash = (el) => {
@@ -64,6 +71,10 @@ export default function App() {
   const [user, setUser] = useState(null); // Cognito user when signed in (cloud mode)
   const [who, setWho] = useState({}); // that user's email and (via Google) name
   const [stateId, setStateId] = useState(null); // your UserState row in DynamoDB
+  const [me, setMe] = useState(null); // your owner identity in AWS, to tell your side of a request from theirs
+  const [community, setCommunity] = useState([]); // other real users' gifts on offer
+  const [asks, setAsks] = useState([]); // requests between you and other real users, both ways
+  const [place, setPlace] = useState({ address: '', pin: '' }); // your private address, for deliveries and pickups
   const [syncError, setSyncError] = useState('');
   const lastSaved = useRef('');
   const [view, setView] = useState('browse');
@@ -97,7 +108,7 @@ export default function App() {
     };
   }, [people, market, myCity]);
   const activity = useMemo(() => communityActivity(people, market), [people, market]);
-  const itemById = useMemo(() => Object.fromEntries(allItems.map((i) => [i.id, i])), [allItems]);
+  const itemById = useMemo(() => Object.fromEntries([...allItems, ...community].map((i) => [i.id, i])), [allItems, community]);
 
   // Requests: tapping "I want this" or "Ask for it" sends one to the owner, tracked Sent → Seen → next step.
   const request = (item, note) => setRequests((r) => ({ ...r, [item.id]: { stage: 'sent', at: Date.now(), ...(note && { note }) } }));
@@ -155,7 +166,11 @@ export default function App() {
     .sort((a, b) => b.r.at - a.r.at);
 
   // Gifts still with their owner: not swapped away, not already given to you.
-  const available = sampleItems.filter((i) => dealOf.get(i.id)?.stage !== 'done' && requests[i.id]?.stage !== 'received' && !expired(i));
+  // Real users' gifts come first, then the sample community's.
+  const available = [
+    ...community.filter((i) => !i.taken && !expired(i)),
+    ...sampleItems.filter((i) => dealOf.get(i.id)?.stage !== 'done' && requests[i.id]?.stage !== 'received' && !expired(i)),
+  ];
   const swapFor = new Map();
   for (const sw of shownSwaps) for (const g of sw.gives) if (g.to.id === 'me' && !swapFor.has(g.item.id)) swapFor.set(g.item.id, sw);
   const listed = mine.filter((i) => !i.giveaway);
@@ -175,17 +190,26 @@ export default function App() {
   }, [deals]);
 
   // --- Cloud: load your stuff after login, save changes back (debounced). Local mode skips all of this.
+  // Loading can fail (a network blip, AWS refusing for a moment). Then say so and offer Try again: showing the
+  // name-and-city form instead would look like the account had been lost, and invite you to type it all again.
+  const [loadState, setLoadState] = useState({ state: 'idle' }); // idle | loading | failed | done
   const hydrate = async (profile) => {
-    const s = await load();
+    setLoadState({ state: 'loading' });
+    let s;
+    try { s = await load(); } catch (e) { setLoadState({ state: 'failed', why: e.message }); throw e; }
     const acc = s.account ?? profile ?? null;
     if (!acc) setTimeout(() => go('account'), 400); // new Google login: straight to "your name and city"
     setStateId(s.stateId);
+    setMe(s.me);
+    setCommunity(s.community);
+    setPlace(s.place);
     setAccount(acc);
     setWants(s.wants);
     setRequests(s.requests);
     setDeals(s.deals);
     setMine(s.mine);
     lastSaved.current = s.account ? JSON.stringify({ account: acc, wants: s.wants, requests: s.requests, deals: s.deals }) : '';
+    setLoadState({ state: 'done' });
     return acc;
   };
   useEffect(() => {
@@ -202,7 +226,7 @@ export default function App() {
         sessionStorage.removeItem('regift.google');
         if (acc) setTimeout(() => go('account'), 400); // after the hero's first layout (new users already go there)
         say(acc ? `Signed in with Google. Welcome back, ${firstName(acc.name)}!` : 'Signed in with Google. Add your name and city to finish.');
-      }, (e) => setSyncError(`Couldn't load your account: ${e.message}`));
+      }, () => {}); // shown on the Account page, with Try again (see AccountStatus)
     };
     // A failed Google login comes back as ?error_description=…; say so, then tidy the address bar.
     const back = new URLSearchParams(location.search).get('error_description');
@@ -233,7 +257,8 @@ export default function App() {
   const onSignedIn = async (created, email) => {
     setUser(await auth.current());
     auth.attributes().then(setWho);
-    const acc = await hydrate();
+    let acc;
+    try { acc = await hydrate(); } catch { return go('account'); } // the Account page says it failed and offers Try again
     setNotice('');
     if (view !== 'list') go('account'); // land on your account; someone signing up to list a gift stays on that form
     say(created ? 'Account created. Add your name and city to finish.'
@@ -242,8 +267,13 @@ export default function App() {
   const logOut = async () => {
     await auth.signOut();
     setUser(null);
+    setLoadState({ state: 'idle' });
     setWho({});
     setStateId(null);
+    setMe(null);
+    setCommunity([]);
+    setAsks([]);
+    setPlace({ address: '', pin: '' });
     setAccount(null);
     setMine([]);
     setWants([]);
@@ -254,17 +284,124 @@ export default function App() {
   };
   const listGift = (it) => {
     setMine([it, ...mine]);
-    if (cloud) addGift(it).catch((e) => setSyncError(`"${it.title}" isn't saved to your account: ${e.message}`));
+    if (cloud) addGift(it, account).catch((e) => setSyncError(`"${it.title}" isn't saved to your account: ${e.message}`));
   };
   const removeMine = (id) => {
     setMine(mine.filter((i) => i.id !== id));
     if (cloud) removeGift(id).catch((e) => setSyncError(`Couldn't remove it from your account: ${e.message}`));
   };
+  // --- Requests with other real users (cloud mode). Live: either person's change shows up for both.
+  useEffect(() => {
+    if (!cloud || !me) return;
+    return watchAsks(setAsks, (e) => setSyncError(`Couldn't load requests: ${e.message}`));
+  }, [me]);
+  // New gifts from other people: check when you come back to the tab, and every 30 seconds.
+  useEffect(() => {
+    if (!cloud || !me) return;
+    const refresh = () => loadCommunity().then(setCommunity).catch(() => {});
+    const id = setInterval(refresh, 30000);
+    addEventListener('focus', refresh);
+    return () => { clearInterval(id); removeEventListener('focus', refresh); };
+  }, [me]);
+  // Alerts: what the other person just did. Nothing for old news on load, or for your own moves.
+  const askStatus = useRef(null);
+  const watchFrom = useRef('');
+  useEffect(() => { watchFrom.current = new Date().toISOString(); }, [me]);
+  useEffect(() => {
+    if (!me) return;
+    const before = askStatus.current;
+    askStatus.current = new Map(asks.map((a) => [a.id, a]));
+    if (!before) return;
+    for (const a of asks) {
+      // The list can arrive in pieces on load: only changes made since you opened the page are news.
+      const was = before.get(a.id);
+      if ((a.updatedAt ?? '') < watchFrom.current || was?.updatedAt === a.updatedAt) continue;
+      const them = firstName(a.giftOwner === me ? a.askerName : a.ownerName) || 'Someone';
+      let text = was?.status === a.status ? null : a.giftOwner === me
+        ? { sent: `${them} wants your ${a.giftTitle}.`, accepted: `${them} accepted the swap!`, rejected: `${them} said no to the swap.` }[a.status]
+        : { proposed: `${them} offered a swap for the ${a.giftTitle}.`, given: `${them} is giving you the ${a.giftTitle}!`, declined: `${them} can't give away the ${a.giftTitle}.` }[a.status];
+      // Handover: what the other person just did.
+      const mySide = a.giftOwner === me ? 'owner' : 'asker';
+      const other = mySide === 'owner' ? 'asker' : 'owner';
+      const { send, receive } = legs(a, me);
+      const fresh = (k) => a[k] && !was?.[k];
+      const json = (o, k) => parseShip(o?.[k]);
+      const newly = (k, field) => json(a, k)?.[field] && !json(was, k)?.[field];
+      if (a.status === 'cancelled' && was?.status !== 'cancelled') text = `${them} cancelled the swap before pickup. Everything paid is refunded.`;
+      if (newly(`${other}Deposit`, 'paidAt')) text = `${them} paid their deposit.`;
+      if (fresh(`${other}Pin`) && send) text = `${them} chose a delivery address. You can book the pickup of the ${send.title}.`;
+      if (fresh(`${other}SentAt`) && receive) {
+        const booked = json(a, `${other}Ship`);
+        text = isDigitalLeg(receive) ? `${them} entered the code for the ${receive.title}.`
+          : booked ? `${them} booked a ${booked.courier} pickup for the ${receive.title}.${booked.paidAt ? '' : ` Pay ₹${booked.price} shipping to confirm it.`}`
+            : `${them} sent the ${receive.title}.`;
+      }
+      const mine = send && json(a, `${mySide}Ship`);
+      if (mine?.payer === 'receiver' && newly(`${mySide}Ship`, 'paidAt')) text = `${them} paid the shipping. Your pickup is on.`;
+      if (newly(`${other}Ship`, 'refusedAt') && receive) text = `The courier couldn't collect ${them}'s ${receive.title}. The swap is called off and your deposit is refunded.`;
+      if (fresh(`${other}Got`) && send) {
+        text = a[`${other}Got`] === 'ok' ? `${them} accepted the ${send.title}.` : `${them} refused the ${send.title} at the door.`;
+      }
+      if (text) say(text);
+    }
+  }, [asks, me]);
+  // Opening your Account means you've seen new requests: the asker gets the second tick.
+  useEffect(() => {
+    if (view !== 'account' || !me) return;
+    asks.filter((a) => a.giftOwner === me && a.status === 'sent').forEach((a) => updateAsk(a.id, { status: 'seen' }).catch(() => {}));
+  }, [view, asks, me]);
+  // A gift promised in an agreed swap or giveaway leaves the market: each person marks their own.
+  useEffect(() => {
+    if (!me) return;
+    // Not if the swap fell through: those gifts come back to the market.
+    const alive = (a) => !['pickup-failed', 'refused'].includes(journey(a, legs(a, me).all).phase);
+    const promised = new Set(asks.filter(alive).flatMap((a) => (
+      a.giftOwner === me && ['accepted', 'given', 'done'].includes(a.status) ? [a.giftId]
+        : a.asker === me && (a.status === 'accepted' || (a.status === 'done' && a.offerId)) ? [a.offerId] : [])));
+    // Back on the market: your gifts from swaps that fell through (cancelled, failed pickup, refused at the door).
+    const fellThrough = new Set(asks.filter((a) => !alive(a) || a.status === 'cancelled').flatMap((a) => (a.giftOwner === me ? [a.giftId] : [a.offerId])));
+    const take = mine.filter((i) => promised.has(i.id) && !i.taken);
+    const release = mine.filter((i) => i.taken && fellThrough.has(i.id) && !promised.has(i.id));
+    if (!take.length && !release.length) return;
+    setMine((m) => m.map((i) => (promised.has(i.id) ? { ...i, taken: true } : release.includes(i) ? { ...i, taken: false } : i)));
+    take.forEach((i) => setTaken(i.id).catch((e) => setSyncError(`Couldn't take "${i.title}" off the market: ${e.message}`)));
+    release.forEach((i) => setTaken(i.id, false).catch((e) => setSyncError(`Couldn't put "${i.title}" back on the market: ${e.message}`)));
+  }, [asks, me, mine]);
+  const askReal = (item, note) => sendAsk({
+    giftId: item.id, giftTitle: item.title, giftOwner: item.ownerId, ownerName: item.person.name,
+    askerName: account?.name ?? null, askerCity: account?.city ?? null, note, giftKind: item.kind ?? 'physical',
+  }).catch((e) => setSyncError(`Your request didn't send: ${e.message}`));
+  const answer = (a, fields, text) => updateAsk(a.id, fields)
+    .then(() => { setSyncError(''); if (text) say(text); }) // a retry that works clears the last failure
+    .catch((e) => setSyncError(`That didn't go through: ${e.message}`));
+  const savePlace = (p) => { setPlace(p); return saveAddress(stateId, p).catch((e) => setSyncError(`Address not saved: ${e.message}`)); };
+  const dropAsk = (a) => deleteAsk(a.id).catch((e) => setSyncError(`Couldn't remove that request: ${e.message}`));
+  const myAsks = new Map(asks.filter((a) => a.asker === me).map((a) => [a.giftId, a]));
+  // Parcels move on a clock: re-check what's waiting on you every few seconds while any is in transit.
+  useNow(asks.some((a) => a.status === 'accepted' || a.status === 'given'), 5000);
+  // Waiting on you: people asking for your gifts, and swaps offered to you.
+  const inbox = asks.filter((a) => (a.giftOwner === me ? ['sent', 'seen', 'rejected'].includes(a.status) : a.status === 'proposed')
+    || handoverTodo(a, me)).length;
+  // Your gifts promised to someone: what the gift card in "Your gifts" says about each.
+  const promised = new Map(asks.filter((a) => ['accepted', 'given', 'done'].includes(a.status)).flatMap((a) => {
+    const { send, all } = legs(a, me);
+    if (!send) return [];
+    const phase = journey(a, all).phase;
+    if (phase === 'pickup-failed' || phase === 'refused') return [[send.id, { text: 'Swap failed: back with you', problem: true }]];
+    const them = firstName(a.giftOwner === me ? a.askerName : a.ownerName);
+    const text = a[`${send.to}Got`] === 'ok' ? `${a.status === 'given' || (a.status === 'done' && !a.offerId) ? 'Given to' : 'Swapped with'} ${them}`
+      : a[`${send.to}Got`] === 'problem' ? `Problem reported by ${them}`
+        : a[`${send.from}SentAt`] ? `Sent to ${them}` : `Promised to ${them}`;
+    return [[send.id, { text, problem: a[`${send.to}Got`] === 'problem' }]];
+  }));
+
   // Who you are: cloud needs a login and a profile; local mode just a profile.
   const signedUp = cloud ? Boolean(user && account) : Boolean(account);
   const signUpView = (why) => (cloud && !user
     ? <CloudAuth notice={why} onSignedIn={onSignedIn} />
-    : <SignUp notice={cloud ? null : why} suggest={{ name: who.name }} onDone={(a) => { setAccount(a); setNotice(''); say(cloud ? `You’re all set, ${firstName(a.name)}!` : `Account created. Welcome, ${firstName(a.name)}!`); }} />);
+    : cloud && loadState.state !== 'done'
+      ? <AccountStatus load={loadState} onRetry={() => hydrate().catch(() => {})} />
+      : <SignUp notice={cloud ? null : why} suggest={{ name: who.name }} onDone={(a) => { setAccount(a); setNotice(''); say(cloud ? `You’re all set, ${firstName(a.name)}!` : `Account created. Welcome, ${firstName(a.name)}!`); }} />);
 
   const pendingScroll = useRef(null);
   const go = (v, target) => {
@@ -295,7 +432,7 @@ export default function App() {
   // Asking needs an account. The gift you tapped is remembered (in sessionStorage, so it survives the trip to
   // Google and back) and named on the sign-up screen; once you're in, its note dialog opens by itself.
   const askFor = (kind) => (item) => {
-    if (signedUp) return setAsking({ item, send: kind === 'want' ? want : request });
+    if (signedUp) return setAsking({ item, send: item.real ? askReal : kind === 'want' ? want : request });
     sessionStorage.setItem('regift.pending', JSON.stringify({ id: item.id, kind }));
     setNotice(`Create your account to ask ${ownerOf(item).name} for the ${isDigital(item) ? item.title : item.title.toLowerCase()}.`);
     go('account');
@@ -305,10 +442,11 @@ export default function App() {
     const pending = JSON.parse(sessionStorage.getItem('regift.pending') ?? 'null');
     sessionStorage.removeItem('regift.pending');
     const item = pending && itemById[pending.id];
-    if (item && !requests[item.id]) setTimeout(() => setAsking({ item, send: pending.kind === 'want' ? want : request }), 900);
+    const already = item && (item.real ? myAsks.has(item.id) : requests[item.id]);
+    if (item && !already) setTimeout(() => setAsking({ item, send: item.real ? askReal : pending.kind === 'want' ? want : request }), 900);
   }, [signedUp]);
   const card = {
-    wants, requests, swapFor, me: people[0], onSwap: showSwap,
+    wants, requests, swapFor, me: people[0], onSwap: showSwap, asked: myAsks, unask: dropAsk,
     req: { request: askFor('request'), want: askFor('want'), cancelRequest, dropWant },
   };
 
@@ -371,7 +509,7 @@ export default function App() {
   const tabs = [
     ['browse', 'Browse'],
     ['list', 'List a gift'],
-    ['account', signedUp || user ? 'Account' : cloud ? 'Log in' : 'Sign up', swaps.length + free.length],
+    ['account', signedUp || user ? 'Account' : cloud ? 'Log in' : 'Sign up', swaps.length + free.length + inbox],
   ];
 
   return (
@@ -416,12 +554,16 @@ export default function App() {
           <Account account={account} setAccount={setAccount} wants={wants} setWants={setWants} dropWant={dropWant}
             email={user?.signInDetails?.loginId ?? who.email} onLogOut={cloud ? logOut : null}
             stats={{ listed: mine.length, swaps: shownSwaps.length, received: received.length }}>
-            {shownSwaps.length > 0 && <SwapList swaps={shownSwaps} deal={{ propose, advance, withdraw }} />}
+            <>
+              {asks.length > 0 && <AskLists asks={asks} me={me} myCity={account?.city} place={place} savePlace={savePlace} mine={mine} itemById={itemById} community={community} answer={answer} drop={dropAsk} />}
+              {shownSwaps.length > 0 && <SwapList swaps={shownSwaps} deal={{ propose, advance, withdraw }} />}
+            </>
             {requestRows.length > 0 && (
-              <Requests rows={requestRows} req={{ stepRequest, cancelRequest, dropWant }} deal={{ propose }}
+              <Requests title={asks.some((a) => a.asker === me) ? 'Requests to the sample community' : 'Your requests'}
+                rows={requestRows} req={{ stepRequest, cancelRequest, dropWant }} deal={{ propose }}
                 listed={listed.length} onList={() => go('list')} onSwap={showSwap} />
             )}
-            <MyGifts mine={mine} received={received} dealOf={dealOf} onSwap={showSwap} near={near}
+            <MyGifts mine={mine} received={received} dealOf={dealOf} onSwap={showSwap} promised={promised}
               swapOf={new Map(swaps.filter((sw) => !deals[sw.id]).map((sw) => [sw.gives[0].item.id, sw]))}
               remove={removeMine} onList={() => go('list')} />
           </Account>
@@ -433,10 +575,23 @@ export default function App() {
       <footer className="footer">
         <div className="wrap footer-inner">
           <span className="logo">The Real Santa</span>
-          <span>Everyone except you is sample data for the demo.</span>
+          <span>Gifts from real accounts show first. The ten sample people are demo data.</span>
         </div>
       </footer>
     </>
+  );
+}
+
+// Logged in, but your account isn't here yet: still loading, or loading failed (then say so and offer Try again).
+function AccountStatus({ load, onRetry }) {
+  if (load.state !== 'failed') return <section className="panel load-panel" aria-busy="true"><p className="meta">Loading your account…</p></section>;
+  return (
+    <section className="panel load-panel" role="alert">
+      <h2>Couldn't load your account</h2>
+      <p>AWS didn't answer this time. Your profile and gifts are safe: nothing was lost.</p>
+      <p className="meta load-why">{load.why}</p>
+      <button type="button" className="btn primary" onClick={onRetry}>Try again</button>
+    </section>
   );
 }
 
@@ -463,6 +618,11 @@ function AskDialog({ item, onSend, onClose }) {
             placeholder={`Hi ${owner.name}! I'd really use this. Happy to pick it up in ${owner.city}.`} />
           <small>{note.length}/{NOTE_MAX}</small>
         </label>
+        {item.real && !isDigital(item) && (
+          <p className="meta ship-note"><Truck size={14} /> {item.giveaway
+            ? 'Free gift: if they say yes, you pay the shipping (shown before you pay).'
+            : "If you swap, you each pay to send your own gift. A courier picks it up from the door."}</p>
+        )}
         <div className="ask-actions">
           <button type="button" className="btn" onClick={() => ref.current.close()}>Cancel</button>
           <button className="btn primary">{note.trim() ? 'Send with note' : 'Send request'}</button>
@@ -732,7 +892,659 @@ function Seen({ r, owner }) {
   );
 }
 
-function Requests({ rows, req, deal, listed, onList, onSwap }) {
+// Requests between you and other real users. Theirs for your gifts: you open their gifts and ask for one in return,
+// give yours free, or say no. Yours for their gifts: you see their answer and accept or decline a swap they offer.
+function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, community, answer, drop }) {
+  const [picking, setPicking] = useState(null); // the request you're choosing a swap for
+  const newest = (a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '');
+  const incoming = asks.filter((a) => a.giftOwner === me).sort(newest);
+  const outgoing = asks.filter((a) => a.asker === me).sort(newest);
+  // The gift itself, or a plain stand-in once it has left the market.
+  const giftOf = (id, title) => itemById[id] ?? mine.find((i) => i.id === id) ?? { id, title, category: 'other', kind: 'physical' };
+
+  const incomingNext = (a) => {
+    const name = firstName(a.askerName) || 'They';
+    switch (a.status) {
+      case 'proposed': return <span>You asked for their <b>{a.offerTitle}</b> in return. Waiting for {name} to decide…</span>;
+      case 'accepted': return <span className="ask-done"><ArrowLeftRight size={16} /> Swap agreed: your {a.giftTitle} for {name}'s <b>{a.offerTitle}</b>.</span>;
+      case 'given': return <span className="ask-done"><Gift size={16} /> You're giving it to {name} free.</span>;
+      case 'done': return <span className="ask-done"><PackageCheck size={16} /> {a.offerId ? 'Swap complete' : `Given to ${name}`}. Both sides confirmed.</span>;
+      case 'declined': return <span>You said no.</span>;
+      case 'cancelled': return <span>Swap cancelled before pickup.</span>;
+      default: return (
+        <>
+          {a.status === 'rejected' && <span>{name} said no to swapping their {a.offerTitle}. Pick something else?</span>}
+          <button className="btn primary sm" onClick={() => setPicking(a)}>See {name}'s gifts</button>
+          <button className="btn sm" onClick={() => answer(a, { status: 'given' }, `You're giving the ${a.giftTitle} to ${name}.`)}>Give it free</button>
+          <button className="btn sm quiet" onClick={() => answer(a, { status: 'declined' })}>Say no</button>
+        </>
+      );
+    }
+  };
+  const outgoingNext = (a) => {
+    const name = firstName(a.ownerName) || 'They';
+    switch (a.status) {
+      case 'sent': return <p className="receipt"><Check size={15} /> Sent to {name}</p>;
+      case 'seen': return <p className="receipt seen"><CheckCheck size={15} /> Seen by {name}. They're deciding…</p>;
+      case 'proposed': return (
+        <>
+          <span>{name} would swap it for your <b>{a.offerTitle}</b>.</span>
+          <button className="btn primary sm" onClick={() => answer(a, { status: 'accepted' }, `Swap agreed with ${name}!`)}>Accept swap</button>
+          <button className="btn sm quiet" onClick={() => answer(a, { status: 'rejected' })}>No thanks</button>
+        </>
+      );
+      case 'accepted': return <span className="ask-done"><ArrowLeftRight size={16} /> Swap agreed: your {a.offerTitle} for their {a.giftTitle}.</span>;
+      case 'done': return <span className="ask-done"><PackageCheck size={16} /> {a.offerId ? 'Swap complete' : 'Received'}. Both sides confirmed.</span>;
+      case 'rejected': return <span>You said no to their offer. {name} may suggest something else.</span>;
+      case 'given': return <span className="ask-done"><Gift size={16} /> {name} is giving it to you free!</span>;
+      case 'declined': return <span>{name} can't give this one away.</span>;
+      case 'cancelled': return <span>Cancelled before pickup.</span>;
+      default: return null;
+    }
+  };
+  const row = (a, mineSide) => {
+    const closable = mineSide ? ['declined', 'cancelled'].includes(a.status) : ['sent', 'seen', 'rejected', 'declined', 'cancelled'].includes(a.status);
+    return (
+      <li key={a.id} className="panel request" data-reveal>
+        <Thumb item={giftOf(a.giftId, a.giftTitle)} tiny />
+        <div className="request-body">
+          <div className="request-head">
+            <strong>{mineSide ? `${firstName(a.askerName) || 'Someone'} wants your ${a.giftTitle}` : a.giftTitle}</strong>
+            <span>{mineSide ? a.askerCity : `${a.ownerName ?? ''}`}</span>
+          </div>
+          {a.note && <p className="request-note"><span>{mineSide ? `${firstName(a.askerName)} wrote` : 'You wrote'}</span> “{a.note}”</p>}
+          <div key={a.status} className="request-next">{mineSide ? incomingNext(a) : outgoingNext(a)}</div>
+          {['accepted', 'given', 'done', 'cancelled'].includes(a.status) && (
+            <Handover a={a} me={me} myCity={myCity} place={place} savePlace={savePlace} itemOf={(id) => itemById[id] ?? mine.find((i) => i.id === id)} answer={answer} />
+          )}
+        </div>
+        {closable && (
+          <button className="icon-btn" aria-label={mineSide ? `Remove ${a.askerName}'s request` : `Cancel request for ${a.giftTitle}`} onClick={() => drop(a)}>
+            <X size={18} />
+          </button>
+        )}
+      </li>
+    );
+  };
+  return (
+    <>
+      {incoming.length > 0 && (
+        <>
+          <h2 data-reveal>Asked for your gifts</h2>
+          <ul className="requests">{incoming.map((a) => row(a, true))}</ul>
+        </>
+      )}
+      {outgoing.length > 0 && (
+        <>
+          <h2 data-reveal>Your requests</h2>
+          <ul className="requests">{outgoing.map((a) => row(a, false))}</ul>
+        </>
+      )}
+      {picking && (
+        <PickDialog ask={picking} gifts={community.filter((i) => i.ownerId === picking.asker && !i.taken && !expired(i))} onClose={() => setPicking(null)}
+          onPick={(g) => answer(picking, { status: 'proposed', offerId: g.id, offerTitle: g.title, offerKind: g.kind ?? 'physical' }, `Swap offered to ${firstName(picking.askerName)}.`)} />
+      )}
+    </>
+  );
+}
+
+// Couriers for the handover. Amazon Shipping's tracker takes the number in its address (checked on track.amazon.in),
+// so it gets a one-click link. The others show results on their own page without a link to it (Delhivery), or ask for
+// a captcha (India Post): for those, copy the number and open their tracker.
+const COURIERS = [
+  { name: 'Amazon Shipping', link: (id) => `https://track.amazon.in/tracking/${encodeURIComponent(id)}` },
+  { name: 'Delhivery', page: 'https://www.delhivery.com/tracking' },
+  { name: 'Blue Dart', page: 'https://www.bluedart.com/tracking' },
+  { name: 'India Post', page: 'https://www.indiapost.gov.in/' },
+];
+
+// "Track on Amazon" opens the parcel's page; for the rest, copy the number and open the courier's tracker.
+function TrackLink({ courier, tracking }) {
+  const [copied, setCopied] = useState(false);
+  const c = COURIERS.find((x) => x.name === courier);
+  if (!c || !tracking) return null;
+  if (c.link) {
+    return <a className="track-link" href={c.link(tracking)} target="_blank" rel="noopener noreferrer">Track on {c.name} <ExternalLink size={14} /></a>;
+  }
+  const open = () => {
+    navigator.clipboard?.writeText(tracking).then(() => setCopied(true), () => {});
+    window.open(c.page, '_blank', 'noopener');
+  };
+  return (
+    <button type="button" className="track-link" onClick={open}>
+      {copied ? 'Number copied: paste it there' : `Copy number and open ${c.name}`} <ExternalLink size={14} />
+    </button>
+  );
+}
+
+// --- Handover: agreed gifts are sent, not met for. Each leg is one gift going one way:
+// the owner sends the gift to the asker; in a swap the asker also sends their offer to the owner.
+// Field names follow the sender's side (ownerSentAt, askerProof…) and the receiver's (askerAddress, ownerGot…).
+function legs(a, me) {
+  const gift = { from: 'owner', to: 'asker', id: a.giftId, title: a.giftTitle, kind: a.giftKind };
+  const offer = { from: 'asker', to: 'owner', id: a.offerId, title: a.offerTitle, kind: a.offerKind };
+  const all = a.offerId && a.status !== 'given' ? [gift, offer] : [gift];
+  const mine = a.giftOwner === me ? 'owner' : 'asker';
+  const free = all.length === 1; // a giveaway: one gift, nothing back
+  return { all, free, send: all.find((l) => l.from === mine), receive: all.find((l) => l.to === mine) };
+}
+const shipOf = (a, leg) => parseShip(a[`${leg.from}Ship`]);
+// Ticks while a parcel is moving, so its timeline (and what's waiting on you) stays current.
+function useNow(active, ms = 1000) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return undefined;
+    const id = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(id);
+  }, [active, ms]);
+  return now;
+}
+const isDigitalLeg = (l) => l.kind === 'digital';
+// --- Handover: what each person still has to do, and what's waiting on you (for the Account badge).
+// Requests made before the kind was stored on them fall back to 'physical' here; the panel checks the gift itself.
+function handoverTodo(a, me, now = Date.now()) {
+  if (!['accepted', 'given'].includes(a.status)) return false;
+  const { all, send, receive } = legs(a, me);
+  const mySide = a.giftOwner === me ? 'owner' : 'asker';
+  const j = journey(a, all, now);
+  const ship = send && shipOf(a, send);
+  const theirs = receive && shipOf(a, receive);
+  if (j.phase === 'setup') {
+    return Boolean(
+      (j.swap && !parseShip(a[`${mySide}Deposit`])?.paidAt)
+      || (receive && !isDigitalLeg(receive) && !a[`${mySide}Pin`])
+      || (send && (isDigitalLeg(send) ? !a[`${send.from}SentAt`] : !ship && a[`${send.to}Pin`]))
+      || (theirs && theirs.payer === 'receiver' && !theirs.paidAt),
+    );
+  }
+  if (j.phase === 'pickup') return false; // the courier collects by itself
+  if (j.phase === 'door' || j.phase === 'transit') return Boolean(receive && j.stepOf(receive) === DOOR_STEPS.length - 1 && !a[`${mySide}Got`]);
+  return false;
+}
+
+// A signed link for a photo in S3 (proof of dispatch).
+function useSigned(path) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    if (!path) return undefined;
+    let live = true;
+    photoUrl(path).then((u) => live && setUrl(u));
+    return () => { live = false; };
+  }, [path]);
+  return url;
+}
+
+const dayLabel = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+const rs = (n) => `₹${Math.abs(n).toLocaleString('en-IN')}`;
+
+// One agreed request's handover, from your side. Driven by journey(): set up (deposits, addresses, bookings),
+// then the lock, pickup with the hub hold, travel, open-box at the door, and the outcome with who gets what back.
+function Handover({ a, me, myCity, place, savePlace, itemOf, answer }) {
+  const parts = legs(a, me);
+  const withKind = (l) => l && (l.kind ? l : { ...l, kind: itemOf(l.id)?.kind ?? 'physical' });
+  const all = parts.all.map(withKind);
+  const send = withKind(parts.send);
+  const receive = withKind(parts.receive);
+  const mySide = a.giftOwner === me ? 'owner' : 'asker';
+  const other = mySide === 'owner' ? 'asker' : 'owner';
+  const them = firstName(a.giftOwner === me ? a.askerName : a.ownerName) || 'They';
+  const legacy = all.some((l) => !isDigitalLeg(l) && a[`${l.from}SentAt`] && !a[`${l.from}Ship`]);
+  const live = !['done', 'cancelled'].includes(a.status);
+  const now = useNow(live, 1000);
+  if (legacy) return <LegacyHandover a={a} all={all} send={send} receive={receive} them={them} itemOf={itemOf} answer={answer} />;
+
+  const j = journey(a, all, now);
+  const city = { asker: a.askerCity, owner: a.giftOwner === me ? myCity : itemOf(a.giftId)?.person?.city };
+  const done = (text) => <p className="leg-state ok"><PackageCheck size={16} /> {text}</p>;
+  // Mark the request finished once it's settled, so it stops ticking and leaves your to-do count.
+  const over = ['done', 'pickup-failed', 'refused'].includes(j.phase);
+  return (
+    <div className="handover">
+      <HandoverHead a={a} j={j} them={them} mySide={mySide} other={other} all={all} answer={answer} />
+      {j.phase === 'setup' && (
+        <>
+          {j.swap && <DepositStep a={a} side={mySide} other={other} them={them} gift={itemOf(send.id)} answer={answer} />}
+          {receive && !isDigitalLeg(receive) && (
+            <AddressStep a={a} side={mySide} them={them} place={place} savePlace={savePlace} answer={answer} purpose="deliver" />
+          )}
+          {receive && <IncomingStep a={a} leg={receive} them={them} answer={answer} />}
+          {send && (
+            <SendStep a={a} leg={send} them={them} item={itemOf(send.id)} answer={answer} free={parts.free}
+              place={place} savePlace={savePlace} from={{ city: city[send.from], pin: place.pin }} to={{ city: city[send.to], pin: a[`${send.to}Pin`] }} />
+          )}
+          <p className="demo-note left">Nothing is picked up until {j.swap ? 'you have both paid your deposits and booked and paid your pickups' : 'the pickup is booked and paid'}. Until then either of you can cancel and get everything back.</p>
+        </>
+      )}
+      {j.phase === 'pickup' && (
+        <PickupStep a={a} j={j} now={now} send={send} receive={receive} them={them} answer={answer} />
+      )}
+      {(j.phase === 'transit' || j.phase === 'door') && (
+        <>
+          {j.swap && <p className="meta">Checkpoint passed: both parcels reached their hubs, so both are on their way.</p>}
+          <Journey j={j} legs={all} a={a} mySide={mySide} />
+          {receive && j.stepOf(receive) === DOOR_STEPS.length - 1 && (
+            <DoorStep a={a} leg={receive} them={them} item={itemOf(receive.id)} answer={answer} all={all} swap={j.swap} />
+          )}
+          {receive && j.stepOf(receive) < DOOR_STEPS.length - 1 && <p className="meta">You open it at the door, with the courier there, and accept it only if it matches the listing.</p>}
+          {send && a[`${send.to}Got`] === 'ok' && j.phase !== 'done' && done(`${them} accepted your ${send.title}. It's released once you accept theirs.`)}
+        </>
+      )}
+      {(over || j.phase === 'cancelled') && <Outcome a={a} j={j} all={all} mySide={mySide} other={other} them={them} send={send} receive={receive} />}
+    </div>
+  );
+}
+
+// The phase in one line, and Cancel while nothing has been picked up.
+function HandoverHead({ a, j, them, answer }) {
+  const text = {
+    setup: j.swap ? 'Getting ready: deposits, addresses and pickups.' : 'Getting ready: address and pickup.',
+    pickup: 'The courier is collecting the parcels.',
+    transit: 'On the way.',
+    door: 'At the door.',
+  }[j.phase];
+  if (!text) return null;
+  return (
+    <p className="handover-head">
+      <span>{text}</span>
+      {j.phase === 'setup' && (
+        <button type="button" className="link-btn" onClick={() => answer(a, { status: 'cancelled' }, `Cancelled. ${them} is told, and everything paid is refunded.`)}>
+          Cancel the swap
+        </button>
+      )}
+    </p>
+  );
+}
+
+// Swaps: each person pays a refundable deposit, the low end of their own gift's value (capped). Demo payment.
+function DepositStep({ a, side, other, them, gift, answer }) {
+  const mine = parseShip(a[`${side}Deposit`]);
+  const theirs = parseShip(a[`${other}Deposit`]);
+  const amount = depositFor(gift?.value);
+  return (
+    <section className="leg">
+      <h4>Deposit</h4>
+      {mine?.paidAt ? (
+        <p className="leg-state ok"><PackageCheck size={16} /> You paid {rs(mine.amount)}. Refunded when you both accept.</p>
+      ) : (
+        <p className="request-next">
+          <span>Pay a refundable {rs(amount)} deposit. You get it back when the swap ends, even if it's called off. You lose it only if you send something that doesn't match your listing: then it goes to {them}.</span>
+          <button type="button" className="btn primary sm" onClick={() => answer(a, { [`${side}Deposit`]: JSON.stringify({ amount, paidAt: new Date().toISOString() }) }, `Deposit of ${rs(amount)} paid.`)}>
+            Pay {rs(amount)} (demo)
+          </button>
+        </p>
+      )}
+      <p className="meta">{them}: {theirs?.paidAt ? `paid ${rs(theirs.amount)}` : 'not paid yet'}.</p>
+    </section>
+  );
+}
+
+// Your address lives in your private profile. The request gets only the PIN code (it prices the parcel).
+function AddressStep({ a, side, them, place, savePlace, answer, purpose }) {
+  const [editing, setEditing] = useState(!place.address);
+  const [address, setAddress] = useState(place.address);
+  const [pin, setPin] = useState(place.pin);
+  const shared = a[`${side}Pin`];
+  const use = async (p) => {
+    if (p !== place) await savePlace(p);
+    if (purpose === 'deliver') answer(a, { [`${side}Pin`]: p.pin }, `Delivery booked to your saved address. ${them} sees only the PIN code.`);
+    setEditing(false);
+  };
+  if (purpose === 'deliver' && shared) {
+    return (
+      <section className="leg">
+        <h4>Delivery address</h4>
+        <p className="leg-state ok"><PackageCheck size={16} /> Your saved address, PIN {shared}. {them} sees only the PIN code.</p>
+      </section>
+    );
+  }
+  return (
+    <section className="leg">
+      <h4>{purpose === 'deliver' ? 'Where should it be delivered?' : 'Where should the courier pick it up?'}</h4>
+      {!editing ? (
+        <p className="request-next">
+          <span>Your saved address: <span className="addr">{place.address}</span> ({place.pin})</span>
+          <button type="button" className="btn primary sm" onClick={() => use(place)}>Use it</button>
+          <button type="button" className="link-btn" onClick={() => setEditing(true)}>Change</button>
+        </p>
+      ) : (
+        <form className="leg-form" onSubmit={(e) => { e.preventDefault(); use({ address: address.trim(), pin: pin.trim() }); }}>
+          <div className="addr-row">
+            <label className="field"><span className="label">Address</span>
+              <textarea rows={2} required maxLength={300} value={address} onChange={(e) => setAddress(e.target.value)}
+                placeholder="Name, house and street, area, city, phone for the courier" /></label>
+            <label className="field"><span className="label">PIN code</span>
+              <input required inputMode="numeric" pattern="[1-9][0-9]{5}" title="6 digits" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value)} /></label>
+          </div>
+          <small className="meta">Saved to your private profile and given only to the courier. {them} never sees it.</small>
+          <button className="btn primary sm">Save address</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+// What's coming to you, before pickup: a free gift's shipping is yours to pay; a code arrives when it's entered.
+function IncomingStep({ a, leg, them, answer }) {
+  const ship = shipOf(a, leg);
+  if (isDigitalLeg(leg)) return null;
+  if (!ship) return <p className="meta">Waiting for {them} to book the pickup of the {leg.title}.</p>;
+  if (ship.payer === 'receiver' && !ship.paidAt) {
+    return (
+      <section className="leg">
+        <h4>Shipping for the {leg.title}</h4>
+        <p className="request-next">
+          <span>{them} booked a {ship.courier} pickup. Free gifts ship at the receiver's cost.</span>
+          <button type="button" className="btn primary sm" onClick={() => answer(a, { [`${leg.from}Ship`]: JSON.stringify({ ...ship, paidAt: new Date().toISOString() }) }, `Shipping paid. ${them}'s pickup is on.`)}>
+            Pay {rs(ship.price)} (demo)
+          </button>
+        </p>
+      </section>
+    );
+  }
+  return <p className="meta">{them} booked a {ship.courier} pickup for the {leg.title}, {dayLabel(ship.day)}, {ship.slot}.</p>;
+}
+
+// Book the pickup of what you're sending: packing photo (required), courier, size, slot. Price and payer up front.
+function SendStep({ a, leg, them, item, answer, free, place, savePlace, from, to }) {
+  const [photo, setPhoto] = useState(null);
+  const [courier, setCourier] = useState(PICKUP_COURIERS[0].name);
+  const [size, setSize] = useState('small');
+  const days = pickupDays();
+  const [day, setDay] = useState(days[0]);
+  const [slot, setSlot] = useState(SLOTS[0]);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const ship = shipOf(a, leg);
+  const payer = payerOf(free);
+  const q = quote(courier, size, from.city, to.city, from.pin, to.pin);
+  const digital = isDigitalLeg(leg);
+  if (digital) {
+    if (a[`${leg.from}SentAt`]) return <p className="leg-state ok"><PackageCheck size={16} /> Code for the {leg.title} entered. {them} sees it once both sides are handed over.</p>;
+    return (
+      <form className="leg-form leg" onSubmit={(e) => { e.preventDefault(); answer(a, { [`${leg.from}Code`]: code.trim(), [`${leg.from}SentAt`]: new Date().toISOString() }, 'Code saved.'); }}>
+        <h4>You send: {leg.title}</h4>
+        <label className="field"><span className="label">Code or PIN</span>
+          <input required maxLength={120} value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. 1234-ABCD-5678" />
+          <small>{them} sees it only once both sides are handed over.</small></label>
+        <button className="btn primary sm">Save code</button>
+      </form>
+    );
+  }
+  if (ship) {
+    return (
+      <section className="leg">
+        <h4>You send: {leg.title}</h4>
+        <p className="leg-state ok"><Truck size={16} /> {ship.courier} pickup booked, {dayLabel(ship.day)}, {ship.slot} · tracking {a[`${leg.from}Tracking`]}</p>
+        <p className="meta">{rs(ship.price)} · {ship.payer === 'sender' ? 'paid by you' : ship.paidAt ? `paid by ${them}` : `waiting for ${them} to pay`}.</p>
+      </section>
+    );
+  }
+  if (!to.pin) return <section className="leg"><h4>You send: {leg.title}</h4><p className="leg-state">Waiting for {them} to choose a delivery address.</p></section>;
+  if (!place.address) {
+    return <AddressStep a={a} side={leg.from} them={them} place={place} savePlace={savePlace} answer={answer} purpose="pickup" />;
+  }
+  const pick = async (file) => {
+    if (!file) return;
+    try { setPhoto(await shrink(file)); setError(''); } catch { setError("Couldn't read that photo. Try a JPG or PNG."); }
+  };
+  const book = async (e) => {
+    e.preventDefault();
+    if (!photo) return setError(`Add a photo of the ${leg.title} you're packing. ${them} compares it with your listing at the door.`);
+    setBusy(true);
+    try {
+      const at = new Date().toISOString();
+      const booking = { courier, size, day, slot, price: q.price, days: q.days, payer, bookedAt: at, paidAt: payer === 'sender' ? at : null };
+      await answer(a, {
+        [`${leg.from}Proof`]: await putProof(a.id, leg.from, photo), [`${leg.from}Courier`]: courier,
+        [`${leg.from}Tracking`]: trackingId(), [`${leg.from}SentAt`]: at, [`${leg.from}Ship`]: JSON.stringify(booking),
+      }, payer === 'sender' ? `Paid ${rs(q.price)}. ${courier} pickup booked.` : `Pickup booked. ${them} pays ${rs(q.price)} shipping.`);
+    } catch (err) {
+      setError(`Not booked: ${err.message}`);
+    }
+    setBusy(false);
+  };
+  return (
+    <form className="leg-form leg ship-form" onSubmit={book}>
+      <h4>You send: {leg.title}</h4>
+      <p className="meta">Pickup from your saved address (PIN {place.pin}) to {them}'s PIN {to.pin}.</p>
+      <div className="ship-row">
+        <label className={`proof-drop ${photo ? 'has-photo' : ''}`}>
+          {photo ? <Photo src={photo} alt="The item you're packing" /> : <span><ImagePlus size={22} /><br />Photo of it, packed</span>}
+          <input type="file" accept="image/*" onChange={(e) => pick(e.target.files[0])} />
+        </label>
+        <div className="ship-fields">
+          <div className="pair">
+            <label className="field"><span className="label">Courier</span>
+              <select value={courier} onChange={(e) => setCourier(e.target.value)} data-lenis-prevent>
+                {PICKUP_COURIERS.map((c) => <option key={c.name}>{c.name}</option>)}
+              </select></label>
+            <label className="field"><span className="label">Parcel size</span>
+              <select value={size} onChange={(e) => setSize(e.target.value)} data-lenis-prevent>
+                {SIZES.map((z) => <option key={z.id} value={z.id}>{z.label}: {z.hint}</option>)}
+              </select></label>
+          </div>
+          <div className="pair">
+            <label className="field"><span className="label">Pickup day</span>
+              <select value={day} onChange={(e) => setDay(e.target.value)} data-lenis-prevent>
+                {days.map((d) => <option key={d} value={d}>{dayLabel(d)}</option>)}
+              </select></label>
+            <label className="field"><span className="label">Time</span>
+              <select value={slot} onChange={(e) => setSlot(e.target.value)} data-lenis-prevent>
+                {SLOTS.map((t) => <option key={t}>{t}</option>)}
+              </select></label>
+          </div>
+        </div>
+      </div>
+      <p className="meta">The photo must show the {item?.title ?? leg.title} you listed: {them} compares it with your listing at the door.</p>
+      <p className="quote">
+        <b>{rs(q.price)}</b> · arrives {q.days[0] === q.days[1] ? `in ${q.days[0]} day` : `in ${q.days[0]}–${q.days[1]} days`} after pickup
+        {' · '}{payer === 'sender' ? 'you pay (you each pay to send your own gift)' : `${them} pays (free gifts ship at the receiver's cost)`}
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn primary sm" disabled={busy}>{busy ? 'Booking…' : payer === 'sender' ? `Pay ${rs(q.price)} and book pickup` : 'Book pickup'}</button>
+      <p className="demo-note left">Demo courier: no real pickup is booked and no money moves.</p>
+    </form>
+  );
+}
+
+// The courier collects every parcel by itself at the pickup time: nothing to tap. Then each parcel goes to its hub,
+// the checkpoint: none leaves a hub until all have arrived. A missed pickup (nobody home) is the courier's to report;
+// the demo can stand in for that with "Demo tools".
+function PickupStep({ a, j, now, send, receive, them, answer }) {
+  const mine = send && !isDigitalLeg(send) ? shipOf(a, send) : null;
+  const left = Math.max(0, Math.ceil((j.pickupAt - now) / 1000));
+  const parcels = [mine && `your ${send.title}`, receive && !isDigitalLeg(receive) && `${them}'s ${receive.title}`].filter(Boolean).join(' and ');
+  return (
+    <section className="leg">
+      <h4>Courier pickup</h4>
+      <p className="pickup-now">
+        <Truck size={18} /> {mine?.courier ?? 'The courier'} is collecting {parcels} <span className="countdown">in {left}s</span>
+      </p>
+      <p className="meta">
+        In a real swap this happens at the slot you booked{mine ? ` (${dayLabel(mine.day)}, ${mine.slot})` : ''}: keep the parcel packed and ready.
+        {j.swap && ' Both parcels go to their hubs first, and neither moves on until both have arrived.'}
+      </p>
+      {mine && (
+        <details className="demo-tools">
+          <summary>Demo tools</summary>
+          <p className="request-next">
+            <span>Show what happens if the courier can't collect your parcel (say, nobody home).</span>
+            <button type="button" className="btn sm" onClick={() => answer(a, { [`${send.from}Ship`]: JSON.stringify({ ...mine, refusedAt: new Date().toISOString() }) }, null)}>
+              Courier couldn't collect mine
+            </button>
+          </p>
+        </details>
+      )}
+    </section>
+  );
+}
+
+// The parcels' shared journey, step by step.
+function Journey({ j, legs: ls, a, mySide }) {
+  const physical = ls.filter((l) => !isDigitalLeg(l));
+  if (!physical.length) return null;
+  return (
+    <section className="leg">
+      <h4>On the way{j.swap ? ', both together' : ''}</h4>
+      {physical.map((l) => {
+        const ship = shipOf(a, l);
+        const step = j.stepOf(l);
+        return (
+          <div key={l.from} className="shipment">
+            <p className="ship-head"><Truck size={16} /> {l.to === mySide ? `To you: ${l.title}` : `From you: ${l.title}`} · {ship.courier} · <b>{a[`${l.from}Tracking`]}</b></p>
+            <ol className="timeline four">
+              {DOOR_STEPS.map((label, i) => <li key={label} className={i < step ? 'done' : i === step ? 'now' : ''}><span>{label}</span></li>)}
+            </ol>
+          </div>
+        );
+      })}
+      {j.phase === 'transit' && <p className="demo-note left">Demo courier: each step takes {STEP_MS / 1000} seconds here, not a day.</p>}
+    </section>
+  );
+}
+
+// Open-box at the door: compare with the listing, then accept or refuse with the courier there.
+function DoorStep({ a, leg, them, item, answer, all, swap }) {
+  const [issue, setIssue] = useState(null);
+  const proof = useSigned(a[`${leg.from}Proof`]);
+  const got = a[`${leg.to}Got`];
+  const digital = isDigitalLeg(leg);
+  const decide = (fields, text) => {
+    const next = { ...a, ...fields };
+    const complete = all.every((l) => next[`${l.to}Got`] === 'ok');
+    answer(a, complete ? { ...fields, status: 'done' } : fields, text);
+  };
+  if (got === 'ok') return <p className="leg-state ok"><PackageCheck size={16} /> You accepted the {leg.title}{swap ? `. Both are released once ${them} accepts yours` : ''}.</p>;
+  return (
+    <section className="leg door">
+      <h4>{digital ? `Code from ${them}: ${leg.title}` : `At your door: ${leg.title}`}</h4>
+      {digital ? (
+        <p className="leg-code"><span>Code</span><code>{a[`${leg.from}Code`]}</code></p>
+      ) : (
+        <>
+          <p className="meta">Open it with the courier there and compare it with the listing.</p>
+          <div className="compare">
+            <figure><Thumb item={item ?? { title: leg.title, category: 'other' }} /><figcaption>Listed</figcaption></figure>
+            <figure><div className="thumb">{proof ? <Photo src={proof} /> : null}</div><figcaption>Packed by {them}</figcaption></figure>
+          </div>
+        </>
+      )}
+      {issue === null ? (
+        <p className="request-next">
+          <button type="button" className="btn primary sm" onClick={() => decide({ [`${leg.to}Got`]: 'ok' }, digital ? 'Code accepted.' : 'Accepted. Enjoy it!')}>
+            {digital ? 'Code works' : 'Accept: it matches'}
+          </button>
+          <button type="button" className="btn sm quiet" onClick={() => setIssue('')}>{digital ? "Code doesn't work" : 'Refuse: wrong item'}</button>
+        </p>
+      ) : (
+        <form className="leg-form" onSubmit={(e) => { e.preventDefault(); if (issue.trim()) decide({ [`${leg.to}Got`]: 'problem', [`${leg.to}Issue`]: issue.trim() }, 'Refused. Both parcels go back.'); }}>
+          <label className="field"><span className="label">What's wrong?</span>
+            <textarea rows={2} required autoFocus maxLength={300} value={issue} onChange={(e) => setIssue(e.target.value)}
+              placeholder={digital ? 'e.g. the code says already used' : 'e.g. a different model, damaged, missing parts'} /></label>
+          <p className="request-next">
+            <button className="btn primary sm">Refuse it</button>
+            <button type="button" className="btn sm quiet" onClick={() => setIssue(null)}>Back</button>
+          </p>
+        </form>
+      )}
+    </section>
+  );
+}
+
+// How it ended, and who gets what back.
+function Outcome({ a, j, all, mySide, other, them, send, receive }) {
+  const lines = settle(a, all, mySide, j);
+  let head;
+  let tone = 'ok';
+  if (j.phase === 'done') head = j.swap ? 'Swap complete. You both accepted.' : (receive ? 'Received and accepted.' : `${them} received it and accepted.`);
+  else if (j.phase === 'cancelled') { head = 'Cancelled before pickup. Nothing was collected.'; tone = ''; }
+  else if (j.phase === 'pickup-failed') {
+    const iFailed = j.failed.includes(mySide);
+    head = iFailed
+      ? `The courier couldn't collect your ${send?.title}, so the swap is called off. ${them}'s parcel goes back to them from the hub.`
+      : `The courier couldn't collect ${them}'s ${receive?.title}, so the swap is called off.${send && !isDigitalLeg(send) ? ` Your ${send.title} comes back to you from the hub.` : ''}`;
+    tone = '';
+  } else if (j.phase === 'refused') {
+    if (j.dispute) { head = 'You both refused what arrived. Both parcels go back, and the deposits are held while it is reviewed.'; tone = 'bad'; }
+    else if (j.refused.includes(mySide)) { head = `${them} refused your ${send?.title} at the door: "${a[`${other}Issue`] ?? ''}". Both parcels go back.`; tone = 'bad'; }
+    else head = `You refused the ${receive?.title}. Both parcels go back to their senders.`;
+  }
+  return (
+    <section className={`leg outcome ${tone}`}>
+      <p className={`leg-state ${tone}`}>{tone === 'bad' ? <TriangleAlert size={16} /> : <PackageCheck size={16} />} {head}</p>
+      {lines.length > 0 && (
+        <ul className="money">
+          {lines.map((l) => <li key={l.text}><span>{l.text}</span><b className={l.amount < 0 ? 'neg' : ''}>{l.amount ? `${l.amount < 0 ? '−' : '+'}${rs(l.amount)}` : ''}</b></li>)}
+        </ul>
+      )}
+      {lines.length > 0 && <p className="demo-note left">Demo payments: no real money moved.</p>}
+    </section>
+  );
+}
+
+// Requests shipped before the in-app courier: the courier and tracking they entered, and the receiver's check.
+function LegacyHandover({ a, all, send, receive, them, answer }) {
+  const check = (leg, fields, text) => {
+    const next = { ...a, ...fields };
+    answer(a, all.every((l) => next[`${l.to}Got`] === 'ok') ? { ...fields, status: 'done' } : fields, text);
+  };
+  return (
+    <div className="handover">
+      {[receive, send].filter(Boolean).map((l) => {
+        const got = a[`${l.to}Got`];
+        const mine = l === receive;
+        return (
+          <section key={l.from} className="leg">
+            <h4>{mine ? 'You get' : 'You send'}: {l.title}</h4>
+            {a[`${l.from}SentAt`] ? (
+              <p className="meta">Sent via {a[`${l.from}Courier`]} · tracking <b>{a[`${l.from}Tracking`]}</b> <TrackLink courier={a[`${l.from}Courier`]} tracking={a[`${l.from}Tracking`]} /></p>
+            ) : <p className="meta">Not sent yet.</p>}
+            {got === 'ok' && <p className="leg-state ok"><PackageCheck size={16} /> Received, and it matches the listing.</p>}
+            {got === 'problem' && <p className="leg-state bad"><TriangleAlert size={16} /> Problem: “{a[`${l.to}Issue`]}”</p>}
+            {mine && !got && a[`${l.from}SentAt`] && (
+              <p className="request-next">
+                <button type="button" className="btn primary sm" onClick={() => check(l, { [`${l.to}Got`]: 'ok' }, `Thanks! ${them} will see it arrived.`)}>Received, matches the listing</button>
+              </p>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+// The asker's whole inventory: pick the one gift you'd take for yours. They decide whether to swap.
+function PickDialog({ ask, gifts, onPick, onClose }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current.showModal(); }, []);
+  const name = firstName(ask.askerName) || 'They';
+  return (
+    <dialog ref={ref} className="panel ask-dialog pick-dialog" onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}>
+      <h3>{name}'s gifts</h3>
+      <p className="meta">Pick one you'd take for your {ask.giftTitle}. {name} decides whether to swap.</p>
+      {gifts.length ? (
+        <ul className="pick-list" data-lenis-prevent>
+          {gifts.map((g) => (
+            <li key={g.id}>
+              <Thumb item={g} tiny />
+              <div>
+                <strong>{g.title}</strong>
+                <ItemMeta it={g} />
+              </div>
+              <button type="button" className="btn primary sm" onClick={() => { onPick(g); ref.current.close(); }}>Ask for this</button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="pick-empty">{name} hasn't listed anything yet. You can still give it free or say no.</p>}
+      <div className="ask-actions">
+        <button type="button" className="btn" onClick={() => ref.current.close()}>Close</button>
+      </div>
+    </dialog>
+  );
+}
+
+function Requests({ title, rows, req, deal, listed, onList, onSwap }) {
   const [, tick] = useState(0);
   useEffect(() => { // keep "2 min ago" fresh
     const id = setInterval(() => tick((n) => n + 1), 30000);
@@ -741,7 +1553,7 @@ function Requests({ rows, req, deal, listed, onList, onSwap }) {
   const dealText = { proposed: 'Swap proposed', accepted: 'Swap agreed: send your gift', sent: 'Your gift is on its way', done: 'Swapped' };
   return (
     <>
-      <h2 data-reveal>Your requests</h2>
+      <h2 data-reveal>{title}</h2>
       <ul className="requests">
         {rows.map(({ id, r, item, owner, swap }) => {
           const free = item.giveaway;
@@ -801,7 +1613,7 @@ function Requests({ rows, req, deal, listed, onList, onSwap }) {
   );
 }
 
-function MyGifts({ mine, received, dealOf, swapOf, onSwap, near, remove, onList }) {
+function MyGifts({ mine, received, dealOf, swapOf, onSwap, promised, remove, onList }) {
   const status = { proposed: 'Swap proposed', accepted: 'Swapping', sent: 'On its way', done: 'Swapped' };
   return (
     <section>
@@ -813,19 +1625,20 @@ function MyGifts({ mine, received, dealOf, swapOf, onSwap, near, remove, onList 
           {mine.map((it) => {
             const d = dealOf.get(it.id);
             const other = d?.gives.find((g) => g.from.id === 'me' && g.item.id === it.id)?.to.name;
-            const busy = d && d.stage !== 'proposed';
-            // Who'd use it: a swap you could propose, or else everyone whose wants match it.
+            const p = promised.get(it.id); // promised to a real person
+            const busy = (d && d.stage !== 'proposed') || Boolean(p);
+            // A swap you could propose right now. (Plain "their wants match" lines were dropped: a match alone arranges nothing.)
             const gone = expired(it);
-            const sw = !other && !gone && swapOf.get(it.id);
-            const fans = other || sw || gone ? [] : users.filter((u) => wantsItem(u, it)).sort((a, b) => near(b) - near(a)).map((u) => u.name);
+            const sw = !other && !p && !gone && swapOf.get(it.id);
             return (
               <article key={it.id} className={`tag item ${d?.stage === 'done' ? 'gone' : ''}`} data-reveal>
                 <Thumb item={it} />
                 <h3>{it.title}</h3>
                 <ItemMeta it={it} />
                 {it.note && <p className="note" title={it.note}>“{it.note}”</p>}
-                {(it.giftedBy || other || sw || gone || fans.length > 0) && (
+                {(it.giftedBy || other || p || sw || gone) && (
                   <p className="pills">
+                    {p && <span className={`pill ${p.problem ? 'expired' : 'ready'}`}>{p.problem ? <TriangleAlert size={14} /> : <Truck size={14} />} {p.text}</span>}
                     {gone && <span className="pill expired"><Clock size={14} /> Expired: nobody can use it now</span>}
                     {other && <span className="pill ready"><Repeat size={14} /> {d.stage === 'sent' && isDigital(it) ? 'Code shared' : status[d.stage]} · {other}</span>}
                     {sw && (
@@ -833,7 +1646,6 @@ function MyGifts({ mine, received, dealOf, swapOf, onSwap, near, remove, onList 
                         <Repeat size={14} /> Swap possible with {sw.gives[0].to.name}
                       </button>
                     )}
-                    {fans.length > 0 && <span className="pill"><Heart size={14} /> Wanted by {orList(fans).replace(' or ', ' and ')}</span>}
                     {it.giftedBy && <span className="pill"><EyeOff size={14} /> Hidden from {nameOf(it.giftedBy)}</span>}
                   </p>
                 )}
@@ -878,7 +1690,20 @@ function GiftCard({ it, card }) {
   const wanted = exact || wantsItem(me, it);
   const sent = requests[it.id];
   let button;
-  if (it.giveaway) {
+  if (it.real) {
+    // A real person's gift: the request goes to them, and its progress shows in your Account.
+    const a = card.asked.get(it.id);
+    const open = a && (a.status === 'sent' || a.status === 'seen');
+    button = (
+      <button className={`btn wide want ${a ? 'is-wanted' : 'primary'}`} disabled={a && !open}
+        title={a && !open ? 'They answered: see your Account' : undefined}
+        onClick={() => (a ? card.unask(a) : it.giveaway ? req.request(it) : req.want(it))}>
+        <span key={a ? 'on' : 'off'} className="btn-label">
+          {a ? <><Check size={16} className="tick" /> Asked</> : it.giveaway ? 'Ask for it' : 'I want this'}
+        </span>
+      </button>
+    );
+  } else if (it.giveaway) {
     button = (
       <button className={`btn wide want ${sent ? 'is-wanted' : 'primary'}`} onClick={() => (sent ? req.cancelRequest(it.id) : req.request(it))}>
         <span key={sent ? 'on' : 'off'} className="btn-label">{sent ? <><Check size={16} className="tick" /> Asked</> : 'Ask for it'}</span>
@@ -920,8 +1745,6 @@ function Browse({ available, card, city }) {
   const [cat, setCat] = useState('all');
   const [freeOnly, setFreeOnly] = useState(false);
   const [nearOnly, setNearOnly] = useState(false);
-  // Filtering moves cards up the page; re-measure so ones not yet revealed fade in where they now are.
-  useEffect(() => { ScrollTrigger.refresh(); }, [q, cat, freeOnly, nearOnly]);
   const inCity = (i) => Boolean(city) && ownerOf(i).city.toLowerCase() === city.trim().toLowerCase();
   const cats = ['all', ...new Set(sampleItems.filter((i) => !isDigital(i)).map((i) => i.category)), 'digital'];
   const query = q.trim().toLowerCase();
@@ -933,6 +1756,10 @@ function Browse({ available, card, city }) {
       && (!nearOnly || inCity(i))
       && (!query || `${i.title} ${i.category} ${o.name} ${o.city}`.toLowerCase().includes(query));
   }).sort((a, b) => inCity(b) - inCity(a)); // your city first
+  // Filtering, or your city arriving after login, moves cards around the page. Re-measure so ones not yet
+  // revealed fade in where they now are; otherwise a card that moved up waits for a scroll point it has passed.
+  const order = shown.map((i) => i.id).join();
+  useEffect(() => { ScrollTrigger.refresh(); }, [order]);
   const clear = () => { setQ(''); setCat('all'); setFreeOnly(false); setNearOnly(false); };
   return (
     <section>
@@ -1393,8 +2220,9 @@ function Photo({ src, alt = '' }) {
   }, [src]);
   return (
     <span className="photo" style={fill?.color ? { background: fill.color } : undefined}>
-      {fill?.blur && <img className="photo-blur" src={src} alt="" aria-hidden="true" />}
-      <img className="photo-main" src={src} alt={alt} />
+      {/* crossOrigin matches edgeFill's request, so the browser can reuse one cached copy of an S3 photo. */}
+      {fill?.blur && <img className="photo-blur" src={src} alt="" aria-hidden="true" crossOrigin="anonymous" />}
+      <img className="photo-main" src={src} alt={alt} crossOrigin="anonymous" />
     </span>
   );
 }

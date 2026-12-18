@@ -15,11 +15,13 @@ export async function shrink(file, max = 800) {
 
 // How to fill the space around a photo shown whole (object-fit: contain), so there are no grey bars.
 // Reads the photo's edge pixels: a plain backdrop (studio white, grey) → fill with that exact colour;
-// a busy one (a room, a table) → a blurred copy of the photo behind it. Data URLs only, so no CORS issues.
+// a busy one (a room, a table) → a blurred copy of the photo behind it. Photos from S3 need CORS to be read
+// (crossOrigin below); the bucket allows it. Data URLs need nothing.
 const fills = new Map();
 export function edgeFill(src) {
   if (!fills.has(src)) fills.set(src, (async () => {
     const img = new Image();
+    img.crossOrigin = 'anonymous';
     img.src = src;
     await img.decode();
     const n = 32;

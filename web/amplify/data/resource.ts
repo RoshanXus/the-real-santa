@@ -1,6 +1,7 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
 
-// Everything is owner-only: you read and write your own rows, nobody else's.
+// You write only your own rows. Gifts are readable by every logged-in user (that's the market);
+// a request is shared by exactly two people: the one asking and the gift's owner.
 const schema = a.schema({
   // One row per person: profile plus the small stuff that changes often.
   UserState: a
@@ -10,10 +11,14 @@ const schema = a.schema({
       wants: a.string().array(),
       requests: a.json(), // { [giftId]: { stage, at, seenAt, ... } }
       deals: a.json(), // { [swapId]: { stage, gives } }
+      // Your delivery and pickup address. Only you can read it: the other person in a swap never sees it.
+      // The app books the courier with it (in a live version, a backend function would pass it to the courier).
+      address: a.string(),
+      pin: a.string(), // PIN code: shared on a request, since it prices the parcel
     })
     .authorization((allow) => [allow.owner()]),
 
-  // One row per gift you listed. The photo is a ~100 KB JPEG data URL, well under DynamoDB's 400 KB item limit.
+  // One row per gift you listed. The photo itself is in S3 (see amplify/storage); the row keeps its path.
   Gift: a
     .model({
       title: a.string().required(),
@@ -23,12 +28,69 @@ const schema = a.schema({
       condition: a.string(),
       giveaway: a.boolean(),
       giftedBy: a.string(),
-      photo: a.string(),
+      photo: a.string(), // older rows only: the photo as a JPEG data URL, from before photos moved to S3
+      photoPath: a.string(), // S3 path of the photo: gifts/<identity id>/<gift id>.jpg
       note: a.string(), // optional message from the lister to whoever gets it
       kind: a.string(), // 'physical' (default) or 'digital': gift cards, vouchers, codes. The code itself is never stored.
       expires: a.string(), // digital only: 'YYYY-MM', the last month it can be used
+      ownerName: a.string(), // shown on the card to other users (profiles themselves stay private)
+      ownerCity: a.string(),
+      taken: a.boolean(), // promised in an agreed swap or giveaway: off the market
     })
-    .authorization((allow) => [allow.owner()]),
+    .authorization((allow) => [allow.owner(), allow.authenticated().to(['read'])]),
+
+  // One person asking another for a gift. The owner can answer with a swap (one of the asker's gifts in return),
+  // give it free, or say no; the asker then accepts or declines a proposed swap.
+  // status: sent → seen → proposed | given | declined;  proposed → accepted | rejected;  accepted | given → done | cancelled
+  Ask: a
+    .model({
+      giftId: a.id().required(),
+      giftTitle: a.string(),
+      giftOwner: a.string().required(), // owner identity of the gift's owner
+      ownerName: a.string(),
+      asker: a.string().required(), // owner identity of the person asking
+      askerName: a.string(),
+      askerCity: a.string(),
+      note: a.string(), // from the asker
+      status: a.string().required(),
+      offerId: a.id(), // the asker's gift the owner would take in return
+      offerTitle: a.string(),
+      parties: a.string().array(), // [asker, giftOwner]: both can read and update it
+      giftKind: a.string(), // 'physical' or 'digital', kept here in case the gift leaves the market
+      offerKind: a.string(),
+      // Handover, once agreed (accepted or given). Gifts are sent, not met for. The owner sends the gift to the asker;
+      // in a swap the asker also sends the offer to the owner. Each side: the receiver's address, then the sender's
+      // proof (a photo of the actual item being packed, courier, tracking) or, for digital, the code; then the
+      // receiver's check: 'ok' (matches the listing) or 'problem' with what's wrong. Only these two people can read any of it.
+      askerAddress: a.string(),
+      ownerAddress: a.string(),
+      ownerProof: a.string(), // S3 path of the packing photo
+      ownerCourier: a.string(),
+      ownerTracking: a.string(),
+      ownerCode: a.string(), // digital gifts only
+      ownerSentAt: a.string(),
+      askerProof: a.string(),
+      askerCourier: a.string(),
+      askerTracking: a.string(),
+      askerCode: a.string(),
+      askerSentAt: a.string(),
+      askerGot: a.string(), // 'ok' | 'problem': the asker's check of what the owner sent
+      askerIssue: a.string(),
+      ownerGot: a.string(), // the owner's check of what the asker sent (swaps only)
+      ownerIssue: a.string(),
+      // A doorstep pickup booked in the app, per sending side, as JSON: courier, parcel size, pickup slot and address,
+      // price, who pays, booking and payment times, tracking ID. The courier is a demo: no real pickup is booked.
+      ownerShip: a.string(),
+      askerShip: a.string(),
+      // Where each side's parcel goes, as a PIN code only (the full address stays in the receiver's private profile).
+      askerPin: a.string(),
+      ownerPin: a.string(),
+      // Swap deposits, as JSON { amount, paidAt }: refunded when both confirm, forfeited by whoever won't hand over
+      // or sends the wrong item. Demo payments: no real money moves.
+      askerDeposit: a.string(),
+      ownerDeposit: a.string(),
+    })
+    .authorization((allow) => [allow.ownersDefinedIn('parties')]),
 });
 
 export type Schema = ClientSchema<typeof schema>;

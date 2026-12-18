@@ -54,7 +54,23 @@ h1, h2, h3, .logo, .stats dd, .status-line, .sticker, .empty p {
 /* Hero */
 /* Full screen width, not just the content column */
 /* Snow falls over the whole page, under the nav and the phone tab bar. */
-.snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; opacity: 0.9; } /* behind cards and forms, never over text */
+.snow { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; opacity: 0.9; } /* behind cards and forms, never over text */
+/* Snow (see Snow.jsx): transform-only CSS animations, so none of it runs on the main thread.
+   Each layer is taller than the screen by its --lift; scrolling the page slides it up by that much (parallax). */
+.snow-layer { position: absolute; inset: 0 0 auto; height: calc(100vh + var(--lift)); }
+.snow-layer.far { --lift: 18vh; }
+.snow-layer.near { --lift: 40vh; }
+@supports (animation-timeline: scroll()) {
+  .snow-layer { animation: snow-lift linear both; animation-timeline: scroll(root); }
+}
+@keyframes snow-lift { to { transform: translateY(calc(-1 * var(--lift))); } }
+.flake { position: absolute; top: -32px; animation: snow-fall var(--fall) linear var(--delay) infinite; }
+.flake svg { display: block; width: 100%; height: 100%; overflow: visible;
+  animation: snow-sway var(--sway) ease-in-out var(--delay) infinite alternate, snow-spin var(--spin) linear infinite var(--spin-dir); }
+@keyframes snow-fall { to { transform: translateY(calc(100vh + var(--lift) + 64px)); } }
+@keyframes snow-sway { from { translate: -12px 0; } to { translate: 12px 0; } }
+@keyframes snow-spin { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .flake { top: var(--rest); } }
 .hero {
   position: relative; display: grid; grid-template-columns: repeat(12, 1fr); gap: 24px;
   min-height: min(780px, 90vh); padding-top: 48px; padding-bottom: 24px;
@@ -101,8 +117,10 @@ h1, h2, h3, .logo, .stats dd, .status-line, .sticker, .empty p {
 .status::after { content: ''; position: absolute; left: 50%; bottom: calc(100% - 14px); width: 1px; height: 62px; background: var(--ink); }
 .status-line { display: flex; align-items: center; gap: 10px; font-size: 22px; font-style: italic; font-weight: 500; margin-bottom: 20px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-soft); flex: none; }
-.dot.live { background: var(--sindoor); animation: live 1.6s ease-out infinite; }
-@keyframes live { from { box-shadow: 0 0 0 0 rgba(179, 48, 26, 0.45); } to { box-shadow: 0 0 0 10px rgba(179, 48, 26, 0); } }
+/* The pulse is a ring that scales and fades (transform + opacity): an animated box-shadow would repaint every frame, forever. */
+.dot.live { position: relative; background: var(--sindoor); }
+.dot.live::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: rgba(179, 48, 26, 0.45); animation: live 1.6s ease-out infinite; }
+@keyframes live { to { transform: scale(3.5); opacity: 0; } }
 .live-sub { margin-left: auto; font: 500 13px var(--sans); color: var(--ink-soft); }
 .pill-count { display: none; }
 /* The live box keeps the old status card's size (300×341): two feed rows, tight spacing. */
@@ -215,8 +233,11 @@ input:not([type='checkbox']):focus, select:focus, textarea:focus { outline: none
 
 /* Gift tag cards */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 24px; }
-.item { display: flex; flex-direction: column; gap: 6px; transition: transform 0.18s, box-shadow 0.18s; }
-.item:hover { transform: translateY(-2px); box-shadow: var(--lift); }
+.item { display: flex; flex-direction: column; gap: 6px; transition: transform 0.18s; }
+.item:hover { transform: translateY(-2px); }
+/* The hover shadow sits ready on a pseudo-element and fades in: opacity is cheap, an animated box-shadow repaints the card. */
+.item::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--lift); opacity: 0; transition: opacity 0.18s; pointer-events: none; }
+.item:hover::after { opacity: 1; }
 .item .icon-btn { position: absolute; top: 42px; right: 26px; width: 36px; height: 36px; background: var(--card); color: rgba(30, 42, 34, 0.7); }
 .item .btn { margin-top: auto; }
 .item > :has(+ .btn) { margin-bottom: 8px; } /* room above the button, which sits at the bottom of the card */
@@ -710,3 +731,82 @@ select:disabled { opacity: 0.5; cursor: not-allowed; }
   .wide-only { display: none; }
   .kind-seg button { height: 36px; padding: 0 12px; font-size: 13px; }
 }
+
+/* Requests with real users: the gift picker (the asker's inventory) and agreed outcomes. */
+.pick-dialog h3 { margin-bottom: 4px; }
+.pick-list { list-style: none; margin: 16px 0; padding: 0; display: grid; gap: 10px; max-height: min(420px, 55vh); overflow-y: auto; overscroll-behavior: contain; }
+.pick-list li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.pick-list .thumb.tiny { width: 56px; border-radius: var(--r-sm); }
+.pick-list strong { display: block; font-weight: 600; }
+.pick-list .meta { margin: 0; }
+.pick-empty { margin: 16px 0; color: var(--ink-soft); }
+/* Icon inline with the text, so a long line wraps as one sentence (a flex row split text and <b> into columns). */
+.ask-done { color: var(--pine); font-weight: 500; }
+.ask-done svg, .leg-state svg { vertical-align: -3px; margin-right: 6px; }
+@media (max-width: 767px) { .pick-list li { grid-template-columns: auto 1fr; } .pick-list li .btn { grid-column: 1 / -1; } }
+
+/* Account loading or failed to load (AccountStatus). */
+.load-panel { display: grid; justify-items: start; gap: 12px; max-width: 640px; margin-top: 24px; padding: 32px; }
+.load-panel h2 { margin: 0; }
+.load-why { font-size: 13px; overflow-wrap: anywhere; }
+
+/* Handover (agreed requests): one block per leg, what you get and what you send. */
+.handover { display: grid; gap: 12px; margin-top: 14px; }
+.leg { border: 1px solid var(--line); border-radius: var(--r-md); padding: 14px 16px; background: var(--paper); }
+.leg h4 { margin: 0 0 8px; font: 600 16px var(--display); font-variation-settings: 'SOFT' 100; }
+.leg-state { font-size: 15px; margin: 0; }
+.leg-state .track-link { margin-left: 8px; }
+.leg-state.ok { color: var(--pine); font-weight: 500; }
+.leg-state.bad { color: var(--sindoor); font-weight: 500; }
+.leg-form { display: grid; gap: 10px; justify-items: start; }
+.leg-form .field { width: 100%; }
+.addr { font-weight: 500; white-space: pre-line; }
+.link-btn { border: 0; background: none; padding: 0; font: inherit; color: var(--pine); text-decoration: underline; cursor: pointer; }
+.leg-code { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; }
+.leg-code code { padding: 6px 10px; border-radius: var(--r-sm); background: var(--card); border: 1px dashed var(--pine); font: 600 16px ui-monospace, monospace; user-select: all; }
+/* What was listed next to what was packed: the receiver's check that it's the same item. */
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 420px; margin-bottom: 8px; }
+.compare figure { margin: 0; }
+.compare .thumb { margin: 0 0 4px; position: relative; }
+.compare figcaption { font-size: 13px; color: var(--ink-soft); text-align: center; }
+.ship-row { display: grid; grid-template-columns: 140px 1fr; gap: 12px; width: 100%; }
+.ship-fields { display: grid; gap: 10px; }
+.proof-drop { position: relative; aspect-ratio: 1; border: 1.5px dashed var(--ink-soft); border-radius: var(--r-md); background: var(--kraft);
+  display: grid; place-items: center; text-align: center; font-size: 13px; color: var(--ink-soft); cursor: pointer; overflow: hidden; }
+.proof-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.proof-drop:focus-within { outline: 3px solid var(--sindoor); outline-offset: 3px; }
+@media (max-width: 767px) { .ship-row { grid-template-columns: 110px 1fr; } }
+
+/* Courier tracking: a link (Amazon Shipping) or "copy number and open" (the rest). */
+.track-line .track-link { margin-left: 8px; }
+.track-link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--pine); text-decoration: underline; cursor: pointer; }
+.ship-fields .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+
+/* Demo courier: quote, booked shipment, and the parcel's journey. */
+.quote { margin: 0; font-size: 14px; }
+.quote b { font-size: 16px; }
+.ship-note { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 12px; }
+.ship-note svg { flex: none; margin-top: 2px; }
+.shipment { display: grid; gap: 8px; margin: 6px 0 10px; }
+.ship-head { margin: 0; font-size: 15px; }
+.ship-head svg { vertical-align: -3px; margin-right: 4px; color: var(--pine); }
+.ship-price { margin-left: 8px; color: var(--ink-soft); }
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.timeline li { position: relative; padding-top: 14px; font-size: 13px; color: var(--ink-soft); display: grid; gap: 2px; }
+.timeline li::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px; border-radius: 4px; background: var(--line); }
+.timeline li.done::before { background: var(--pine); }
+.timeline li.now::before { background: var(--marigold); }
+.timeline li.done, .timeline li.now { color: var(--ink); font-weight: 500; }
+.timeline small { font-weight: 400; color: var(--ink-soft); }
+@media (max-width: 767px) { .timeline { grid-template-columns: 1fr; } .timeline li { padding: 0 0 0 16px; } .timeline li::before { top: 4px; bottom: 4px; right: auto; width: 4px; height: auto; } }
+
+/* Pickup: the courier at your door, with how long they'll wait (demo clock). */
+.pickup-now { margin: 0 0 10px; font-size: 15px; }
+.pickup-now svg { vertical-align: -4px; margin-right: 6px; color: var(--pine); }
+.countdown { display: inline-block; margin-left: 8px; padding: 2px 10px; border-radius: 999px; background: #fdf1d6; border: 1px solid var(--marigold); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.quiet-link { color: var(--ink-soft); font-size: 14px; }
+
+/* Demo-only controls, kept out of the way: what the courier would report in real life. */
+.demo-tools { margin-top: 6px; font-size: 14px; }
+.demo-tools summary { cursor: pointer; color: var(--ink-soft); width: max-content; }
+.demo-tools[open] summary { margin-bottom: 6px; }

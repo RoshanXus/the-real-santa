@@ -43,14 +43,25 @@ export default function Santa({ pose = 'wave', line, shake = 0, small }) {
     const el = box.current.querySelector('.santa-tilt');
     const rx = gsap.quickTo(el, 'rotationY', { duration: 0.6, ease: 'power3' });
     const tx = gsap.quickTo(el, 'x', { duration: 0.6, ease: 'power3' });
-    const move = (e) => {
+    // At most once a frame: a mouse can fire pointermove hundreds of times a second, and each one read the layout.
+    let x = 0, raf = 0;
+    const lean = () => {
+      raf = 0;
+      if (!box.current) return;
       const r = box.current.getBoundingClientRect();
-      const d = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / innerWidth * 2));
+      const d = Math.max(-1, Math.min(1, (x - (r.left + r.width / 2)) / innerWidth * 2));
       rx(d * 12);
       tx(d * 10);
     };
-    addEventListener('pointermove', move);
-    return () => removeEventListener('pointermove', move);
+    const move = (e) => {
+      x = e.clientX;
+      if (!raf) raf = requestAnimationFrame(lean);
+    };
+    addEventListener('pointermove', move, { passive: true });
+    return () => {
+      removeEventListener('pointermove', move);
+      cancelAnimationFrame(raf);
+    };
   }, []);
 
   const poke = () => setSaid(HO[Math.floor(Math.random() * HO.length)]);

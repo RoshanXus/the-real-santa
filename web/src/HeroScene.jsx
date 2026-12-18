@@ -116,18 +116,25 @@ export default function HeroScene({ onReady }) {
     ro.observe(box);
 
     const mouse = new THREE.Vector2(), target = { hover: 0 };
-    const onMove = (e) => {
+    // A mouse can fire pointermove hundreds of times a second. Keep only the latest position and
+    // read the layout once per frame, in frame(), instead of twice per event.
+    let pointer = null;
+    const onMove = (e) => { pointer = { x: e.clientX, y: e.clientY }; };
+    const aim = () => {
+      if (!pointer) return;
       const r = box.getBoundingClientRect(), i = img.getBoundingClientRect();
-      mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1);
-      const u = (e.clientX - i.left) / i.width, v = 1 - (e.clientY - i.top) / i.height;
+      mouse.set(((pointer.x - r.left) / r.width) * 2 - 1, ((pointer.y - r.top) / r.height) * 2 - 1);
+      const u = (pointer.x - i.left) / i.width, v = 1 - (pointer.y - i.top) / i.height;
       target.hover = u > 0 && u < 1 && v > 0 && v < 1 ? 1 : 0;
       uniforms.uMouse.value.set(u, v);
+      pointer = null;
     };
-    addEventListener('pointermove', onMove);
+    addEventListener('pointermove', onMove, { passive: true });
 
     const clock = new THREE.Clock();
     let raf = 0, visible = true;
     const frame = () => {
+      aim();
       const t = clock.getElapsedTime();
       uniforms.uTime.value = t;
       uniforms.uHover.value += (target.hover - uniforms.uHover.value) * 0.08;
