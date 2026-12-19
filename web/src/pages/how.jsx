@@ -18,11 +18,11 @@ import './pages.css';
 const rs = (n) => `₹${Math.round(Math.abs(n)).toLocaleString('en-IN')}`;
 
 const STEPS = [
-  { Scene: SceneAgree, title: 'You both say yes', text: 'You want their lamp. They want your kurta. Tap yes, and it’s a swap.', small: 'Some gifts are free: then there’s no swap and no deposit.' },
-  { Scene: SceneDeposit, title: 'Each of you puts a deposit in the safe', text: 'It’s a promise, not a fee. It waits while the gifts travel.', small: 'Your deposit is worth the gift you get (₹10,000 at most). You also pay the courier for your own parcel.' },
-  { Scene: SceneCourier, title: 'One courier picks up both gifts', text: 'On the same day, from both doors. Nobody can grab a gift and run.', small: 'Your address goes to the courier only. The other person sees just your PIN code.' },
-  { Scene: SceneCheck, title: 'Open it and check', text: 'You get 48 hours. Looks right? Tap OK. Not right? Tap Problem.', small: 'Say nothing for 48 hours and it counts as OK. (In this demo it’s 2 minutes, so you can watch a whole swap.)' },
-  { Scene: SceneBack, title: 'Your deposit comes home', text: 'Both OK? All of it goes back to the card or UPI you paid with.', small: 'Banks take 5–7 working days to show it.' },
+  { Scene: SceneAgree, title: 'You both say yes', text: 'You want their lamp. They want your kurta. Tap yes, and it’s a swap.', small: 'Some gifts are given away free. Those need no deposit.' },
+  { Scene: SceneDeposit, title: 'Each of you puts a deposit in the safe', text: 'It’s a promise, not a fee, and it comes back. It waits while the gifts travel.', small: 'It’s not a price. It matches the value of the gift you get (₹10,000 at most). You also pay the courier for your parcel.' },
+  { Scene: SceneCourier, title: 'One courier picks up both gifts', text: 'On the same day, from both doors. Keep someone’s gift, and your deposit pays them.' },
+  { Scene: SceneCheck, title: 'Open it and check', text: 'You get 48 hours. Looks right? Tap “It matches”. Not right? Tap “Report a problem”.', small: 'Say nothing for 48 hours and it counts as OK. (2 minutes in this demo.)' },
+  { Scene: SceneBack, title: 'Your deposit comes home', text: 'Swap done? It goes back to the card or UPI you paid with.', small: 'If a parcel went back, your money waits for it to get home. Then your bank takes 5–7 working days.' },
 ];
 
 // Each scene's little act, played when its step comes up. Explicit start values, so it replays cleanly.
@@ -92,7 +92,7 @@ function Story() {
             <span className="step-num">{i + 1}</span>
             <h2>{s.title}</h2>
             <p className="step-text">{s.text}</p>
-            <p className="step-small">{s.small}</p>
+            {s.small && <p className="step-small">{s.small}</p>}
           </li>
         ))}
       </ol>
@@ -189,12 +189,12 @@ function WhatIf() {
 }
 
 const PROMISES = [
-  [Lock, 'Your money waits safely', 'Deposits are held, not spent, until both of you say OK.'],
+  [Lock, 'Your money waits safely', 'We hold deposits through Razorpay until the swap ends. Nobody spends them early.'],
   [ShieldCheck, 'Your address stays secret', 'Only the courier sees it. The other person sees your PIN code.'],
-  [BadgeCheck, 'Nobody can fake paying', 'Our server asks the payment company itself. A screenshot won’t do.'],
+  [BadgeCheck, 'Nobody can fake paying', 'We ask the payment company. Fake screenshots don’t work.'],
   [Camera, 'Photo of the real gift', 'Each sender adds a photo of the gift being packed.'],
-  [Scale, 'Cheating costs the cheater', 'Wrong gift, or kept one? Their deposit pays you.'],
-  [Undo2, 'Change your mind for free', 'Cancel before pickup and get every rupee back.'],
+  [Scale, 'Cheating costs the cheater', 'Wrong gift, or kept one? Their deposit pays you (up to ₹10,000).'],
+  [Undo2, 'Change your mind for free', 'Cancel before pickup and get it all back.'],
 ];
 
 function Promises() {
@@ -210,7 +210,7 @@ function Promises() {
           </li>
         ))}
       </ul>
-      <p className="demo-note" data-pop>This is a Winter Hacks demo: the checkout is pretend, so no real money moves. The rules on this page are the ones the app and our server really follow.</p>
+      <p className="demo-note" data-pop>Winter Hacks demo: the checkout is pretend, no real money moves. The app and server follow these same rules.</p>
     </section>
   );
 }
@@ -235,7 +235,7 @@ function Hero() {
           <span className="ln"><span>How swapping</span></span>
           <span className="ln"><span>stays <em>safe</em>.</span></span>
         </h1>
-        <p className="how-lead">Gifts, money and refunds, in five pictures. No small print.</p>
+        <p className="how-lead">Gifts, money and refunds, in five pictures.</p>
         <div className="actions">
           <button type="button" className="btn primary" onClick={toStory}><ArrowDown size={18} /> Show me</button>
           <a className="btn" href="/faq.html">Questions? Read the FAQ</a>
@@ -245,7 +245,7 @@ function Hero() {
         <img className="how-santa" src="/santa-wave.webp" alt="Santa waving" />
         <span className="trust-chip c1"><Lock size={16} /> Money held safely</span>
         <span className="trust-chip c2"><ShieldCheck size={16} /> Address kept private</span>
-        <span className="trust-chip c3"><Undo2 size={16} /> Cancel = full refund</span>
+        <span className="trust-chip c3"><Undo2 size={16} /> Free to cancel</span>
       </div>
     </header>
   );
@@ -263,8 +263,8 @@ function How() {
         <WhatIf />
         <Promises />
         <div className="wrap end">
-          <MailCard title="Still wondering about something?" text="Most answers are in the FAQ. If yours isn’t, write to us and a real person will reply." />
-          <p className="end-links" data-pop><a className="btn" href="/faq.html">Read the FAQ</a><a className="btn primary" href="/">Start swapping</a></p>
+          <MailCard title="Still wondering about something?" text="Not in the FAQ? Write to us and we’ll reply." />
+          <p className="end-links" data-pop><a className="btn primary" href="/">Start swapping</a></p>
         </div>
       </div>
     </Shell>

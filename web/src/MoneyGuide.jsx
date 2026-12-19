@@ -60,22 +60,22 @@ const STEPS = [
   {
     pic: <Pay />,
     title: 'You pay a deposit, and your own shipping',
-    text: 'Before anything ships, you each pay a deposit worth the gift you are getting, plus the courier for your own parcel. Pay by UPI, card or netbanking through the payment gateway (Razorpay in a real launch; a demo one here).',
+    text: 'Each of you pays before anything ships. The deposit is worth the gift you get. Pay by UPI, card or netbanking.',
   },
   {
     pic: <Hold />,
     title: 'The deposit waits',
-    text: 'It is not a fee. It waits with us while the parcels travel, so nobody can keep a gift without sending theirs.',
+    text: 'It is not a fee. We hold it through Razorpay while the parcels travel, so nobody can keep a gift without sending theirs.',
   },
   {
     pic: <Travel />,
     title: 'Both parcels travel',
-    text: 'One courier picks up both parcels on the same day. Open yours when it comes: you have 48 hours to say if something is wrong.',
+    text: 'One courier picks up both parcels the same day. When yours comes, you have 48 hours to report a problem.',
   },
   {
     pic: <img src="/santa-cheer.webp" alt="" />,
-    title: 'You get it all back',
-    text: 'All good? Your deposit goes back to the same card or UPI account you paid with. Banks take 5–7 working days to show it.',
+    title: 'Your deposit comes back',
+    text: 'Swap done? Your deposit goes back to the card or UPI you paid with. Banks take 5–7 working days to show it.',
   },
 ];
 
@@ -98,7 +98,7 @@ const CASES = [
     j: { phase: 'refused', swap: true, refused: ['asker'], dispute: false, returns: [back('owner'), back('asker')], returned: true },
   },
   {
-    id: 'kept', label: 'They keep yours, send nothing', say: 'Your kurta reached them but they never handed over the lamp. Their deposit pays you for the kurta.',
+    id: 'kept', label: 'They keep yours, send nothing', say: 'They got your kurta but never sent the lamp. Their deposit pays you for it.',
     j: { phase: 'pickup-failed', swap: true, failed: ['asker'], kept: ['asker'], returns: [], returned: true },
   },
   {

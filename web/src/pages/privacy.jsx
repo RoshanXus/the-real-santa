@@ -20,36 +20,37 @@ const SUMMARY = [
 
 const SECTIONS = [
   ['Who we are', [
-    'The Real Santa is a website for swapping gifts you won’t use for ones you will. It was built for the Winter Hacks hackathon and is run by its maker, who you can reach at ' + EMAIL + '.',
+    'The Real Santa is a gift-swap website built for the Winter Hacks hackathon. It is run by its maker, reachable at ' + EMAIL + '.',
   ]],
   ['What we collect', [
     'Your account: your email address, and your password if you sign up with email. Passwords are kept by Amazon Cognito; we never see them.',
-    'If you use “Continue with Google”: only your name and email address from Google. We never see your Google password and we don’t get your contacts, files or anything else.',
+    'With “Continue with Google”: only your name and email address. We never see your Google password, contacts or files.',
     'Your profile: your name, your city, and the gifts you want.',
     'Your gifts: what you list (title, category, value range, condition, a note) and its photo.',
     'Your swaps: who asked for what, the answers, notes you write to each other, delivery progress, and a photo of each gift being packed.',
-    'Your address and PIN code, so a courier can pick up and deliver. And your UPI ID, if money from a deposit is owed to you.',
-    'Payments: the amount and the payment company’s reference for each deposit and shipping payment. Card, UPI and bank details go to the payment company (Razorpay), never to us. In this demo the checkout is pretend and no real money moves.',
+    'Your address and PIN code, for the courier. Your UPI ID, if you’re owed deposit money.',
+    'Payments: the amount and the payment company’s reference for each payment. Card, UPI and bank details go to Razorpay, never to us. In this demo no real money moves.',
   ]],
   ['Who can see it', [
     'Anyone signed in can see the gifts on offer: their photo, title, details, note, and the lister’s first name and city.',
     'The two people in a swap see each other’s name, city, PIN code, notes, packing photos and delivery progress.',
-    'Your email and full address are private. Only the courier booking uses your address; the other person never sees it.',
-    'We don’t sell or rent your data to anyone, and we don’t share it except as needed to run a swap (the courier, the payment company) or if the law requires it.',
+    'Your email and full address are private. Only the courier gets your address.',
+    'We don’t sell or rent your data. We share it only to run a swap (with the courier and payment company) or when the law requires.',
   ]],
   ['How we use Google data', [
-    'Google sign-in gives us your name and email address. We use them only to create your account, to sign you in, and to show your first name to people you swap with. We don’t use Google data for ads, and we don’t give it to anyone else.',
+    'We use your Google name and email only to create your account, sign you in, and show your first name to people you swap with. We never use Google data for ads or give it to anyone else.',
   ]],
   ['Where it’s kept', [
     'Everything is stored on Amazon Web Services (AWS) in Mumbai, India: accounts in Amazon Cognito, swaps and profiles in Amazon DynamoDB, photos in Amazon S3. Data is sent over HTTPS.',
+    'If you tap “Fill in from the photo”, that photo is sent to Amazon Bedrock in the US to name the gift and look up its price. It isn’t stored there or used to train models.',
     'Your browser keeps your login session so you stay signed in. We use no advertising or tracking cookies. The site loads its fonts from Google Fonts.',
   ]],
   ['How long we keep it', [
-    'We keep your account and gifts until you delete them or ask us to. Records of swaps that involved money are kept while a payment, refund or dispute is still open.',
+    'We keep your account and gifts until you delete them or ask us to. Swap records with money stay while a payment, refund or dispute is open.',
   ]],
   ['Your choices', [
     'You can edit your profile, remove a gift, or cancel a request in the app at any time.',
-    `To see a copy of your data, correct it, or delete your account and everything in it, email ${EMAIL}. We’ll reply as soon as we can.`,
+    `To get a copy of your data, fix it, or delete your account and data, email ${EMAIL}.`,
   ]],
   ['Young people', [
     'Swaps can involve money and parcels, so anyone under 18 should use The Real Santa with a parent or guardian.',
@@ -88,7 +89,7 @@ function Privacy() {
             </section>
           ))}
         </div>
-        <MailCard title="Questions about your data?" text="Ask us anything, or ask us to delete your account." />
+        <MailCard title="Questions about your data?" text="We can also delete your account." />
       </div>
     </Shell>
   );

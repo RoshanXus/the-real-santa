@@ -56,7 +56,7 @@ const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v ?? {});
 const toItem = (g) => ({
   id: g.id, ownerId: 'me', title: g.title, category: g.category, value: [g.valueLo ?? 0, g.valueHi ?? 0],
   condition: g.condition, giveaway: Boolean(g.giveaway), giftedBy: g.giftedBy ?? null, photo: g.photo ?? null, note: g.note ?? null,
-  kind: g.kind ?? 'physical', expires: g.expires ?? null, taken: Boolean(g.taken),
+  kind: g.kind ?? 'physical', expires: g.expires ?? null, taken: Boolean(g.taken), weightKg: g.weightKg ?? null,
 });
 // Someone else's gift: who listed it travels with it, since profiles are private.
 const toTheirs = (g) => ({
@@ -157,7 +157,7 @@ export async function addGift(it, account) {
   const photoPath = it.photo ? await putPhoto(it.id, it.photo) : null;
   return must(db.Gift.create({
     id: it.id, title: it.title, category: it.category, valueLo: it.value[0], valueHi: it.value[1],
-    condition: it.condition, giveaway: it.giveaway, giftedBy: it.giftedBy, photoPath, note: it.note, kind: it.kind, expires: it.expires,
+    condition: it.condition, giveaway: it.giveaway, giftedBy: it.giftedBy, photoPath, note: it.note, kind: it.kind, expires: it.expires, weightKg: it.weightKg ?? null,
     ownerName: account?.name ?? null, ownerCity: account?.city ?? null,
   }));
 }
@@ -204,6 +204,9 @@ export function watchAsks(onChange, onError) {
 export const sendAsk = (a) => must(api.mutations.askFor({ giftId: a.giftId, note: a.note ?? null }));
 export const updateAsk = (id, fields) => must(api.mutations.updateSwap({ askId: id, fields: JSON.stringify(fields) }));
 export const deleteAsk = (id) => must(api.mutations.removeAsk({ askId: id }));
+
+// Photo → listing: Amazon Bedrock names the gift and looks up its price in India and its weight (see gift-scout).
+export const describeGift = async (image) => JSON.parse(await must(api.queries.describeGift({ image })));
 
 // Proof of dispatch: a photo of the actual item being packed, next to the request (readable by the other person).
 export async function putProof(askId, side, dataUrl) {

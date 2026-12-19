@@ -1,5 +1,6 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
 import { courierBridge } from '../functions/courier-bridge/resource';
+import { giftScout } from '../functions/gift-scout/resource';
 
 // You write only your own rows. Gifts are readable by every logged-in user (that's the market);
 // a request is shared by exactly two people: the one asking and the gift's owner.
@@ -29,6 +30,7 @@ const schema = a.schema({
       condition: a.string(),
       giveaway: a.boolean(),
       giftedBy: a.string(),
+      weightKg: a.float(), // from the photo lookup: picks the parcel size when it's sent
       photo: a.string(), // older rows only: the photo as a JPEG data URL, from before photos moved to S3
       photoPath: a.string(), // S3 path of the photo: gifts/<identity id>/<gift id>.jpg
       note: a.string(), // optional message from the lister to whoever gets it
@@ -166,6 +168,15 @@ const schema = a.schema({
     .returns(a.string())
     .authorization((allow) => [allow.authenticated()])
     .handler(a.handler.function(courierBridge)),
+
+  // Photo → listing: Amazon Bedrock names the gift in the photo and looks up its price in India and its weight.
+  // Takes the photo as a JPEG data URL; returns JSON { title, category, condition, lo, hi, weightKg, priced, sources }.
+  describeGift: a
+    .query()
+    .arguments({ image: a.string().required() })
+    .returns(a.string())
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(giftScout)),
 }).authorization((allow) => [allow.resource(courierBridge)]); // the bridge reads and writes requests and profiles
 
 export type Schema = ClientSchema<typeof schema>;

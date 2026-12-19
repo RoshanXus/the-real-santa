@@ -366,6 +366,13 @@ button.pill:hover { filter: brightness(0.96); }
 .tracker li + li::before { content: ''; width: 0; }
 .request-next { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; font-size: 15px; animation: hint-in 0.4s ease-out; }
 .request-next b { font-weight: 600; }
+.scout { display: flex; flex-direction: row; align-items: center; gap: 12px; flex-wrap: wrap; }
+.scout .btn { flex: none; }
+.scout small { flex: 1 1 200px; line-height: 1.4; }
+.scout small.error { color: var(--sindoor); }
+.scout a { color: inherit; text-decoration: underline; }
+.deposit-lines { display: grid; gap: 4px; flex: 1 1 280px; }
+.deposit-lines span { color: var(--ink-soft); font-size: 14px; }
 .request .icon-btn { width: 36px; height: 36px; flex: none; }
 .btn.sm { height: 40px; padding: 0 18px; font-size: 14px; }
 .demo-note.left { text-align: left; }
@@ -723,11 +730,7 @@ select {
 .pair-inline { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 select:disabled { opacity: 0.5; cursor: not-allowed; }
 .thumb { position: relative; }
-.kind-tag {
-  position: absolute; left: 10px; bottom: 10px; padding: 3px 10px; border-radius: 999px; background: var(--pine); color: #fff;
-  font-size: 12px; font-weight: 600;
-}
-.meta .expired { color: var(--sindoor); font-weight: 600; }
+
 .pill.expired { background: #f6dcd5; color: var(--sindoor); }
 @media (max-width: 767px) {
   .wide-only { display: none; }
@@ -764,8 +767,7 @@ select:disabled { opacity: 0.5; cursor: not-allowed; }
 .leg-form .field { width: 100%; }
 .addr { font-weight: 500; white-space: pre-line; }
 .link-btn { border: 0; background: none; padding: 0; font: inherit; color: var(--pine); text-decoration: underline; cursor: pointer; }
-.leg-code { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; }
-.leg-code code { padding: 6px 10px; border-radius: var(--r-sm); background: var(--card); border: 1px dashed var(--pine); font: 600 16px ui-monospace, monospace; user-select: all; }
+
 /* What was listed next to what was packed: the receiver's check that it's the same item. */
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 420px; margin-bottom: 8px; }
 .compare figure { margin: 0; }

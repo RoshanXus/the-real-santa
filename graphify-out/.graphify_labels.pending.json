@@ -13,7 +13,7 @@
   "15": "SendStep",
   "16": "courier-mock/handler.ts",
   "17": "Thumb",
-  "18": "CloudAuth",
+  "18": "shipping.js",
   "19": "pay.js",
-  "20": "Photo"
+  "20": "data.js"
 }

@@ -45,7 +45,7 @@ export default function Shell({ page, children }) {
 }
 
 // "Write to us" with a copy button: on many laptops a mailto link opens nothing, so the address is easy to copy too.
-export function MailCard({ title = 'Still have a question?', text = 'Write to us. A real person reads every email.' }) {
+export function MailCard({ title = 'Still have a question?', text = 'Write to us. We read every email.' }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try { await navigator.clipboard.writeText(EMAIL); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* the address is on screen to select */ }

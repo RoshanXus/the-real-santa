@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftRight, BookOpen, CreditCard, Gamepad2, Ticket, Tv, Check, CheckCheck, Clock, CookingPot, Eye, EyeOff, Gift, Headphones, ImagePlus,
-  ExternalLink, Lamp, LogOut, MapPin, PackageCheck, PartyPopper, Puzzle, Repeat, Search, Shirt, Trash2, TriangleAlert, Truck, Wind, X,
+  ArrowLeftRight, BookOpen, Check, CheckCheck, Clock, CookingPot, Eye, EyeOff, Gift, Headphones, ImagePlus,
+  ExternalLink, Lamp, LogOut, MapPin, PackageCheck, PartyPopper, Puzzle, Repeat, ScanSearch, Search, Shirt, Trash2, TriangleAlert, Truck, Wind, X,
 } from 'lucide-react';
 import { CATEGORIES, CONDITIONS, items as sampleItems, users } from './data';
 import { communityActivity, findSwaps, wants as wantsItem } from './match';
@@ -15,7 +15,7 @@ import MockCheckout from './MockCheckout';
 import Snow from './Snow';
 import Santa from './Santa';
 import {
-  addGift, auth, authError, bookCourier, cloud, deleteAsk, demoReport, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, saveState, sendAsk, setTaken,
+  addGift, auth, authError, bookCourier, cloud, deleteAsk, demoReport, describeGift, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, saveState, sendAsk, setTaken,
   updateAsk, saveAddress, watchAsks,
 } from './cloud';
 import { gsap, reducedMotion, richMotion, ScrollTrigger, scrollToEl, useGSAP, useLenis } from './motion';
@@ -25,17 +25,12 @@ const HeroScene = lazy(() => import('./HeroScene'));
 const ICONS = {
   kitchen: CookingPot, 'home decor': Lamp, electronics: Headphones, clothing: Shirt,
   books: BookOpen, toys: Puzzle, beauty: Wind, other: Gift,
-  'gift card': CreditCard, subscription: Tv, 'game code': Gamepad2, 'other digital': Ticket,
 };
 const rupees = ([lo, hi]) =>
   `≈ ₹${lo.toLocaleString('en-IN')}${hi > lo ? `–${hi.toLocaleString('en-IN')}` : ''}`;
 const nameOf = (id) => users.find((u) => u.id === id)?.name;
-// Digital gifts (gift cards, vouchers, codes): exact balance, optional expiry month 'YYYY-MM'.
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const thisMonth = () => new Date().toISOString().slice(0, 7);
-const isDigital = (it) => it.kind === 'digital';
-const expired = (it) => isDigital(it) && Boolean(it.expires) && it.expires < thisMonth();
-const monthLabel = (ym) => `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}`;
+// Gift cards and codes were taken off the site (a code can't be checked before it's used): hide any old ones.
+const oldCard = (it) => it.kind === 'digital';
 // A real user's gift carries its owner (person); a sample gift points at the sample community.
 const ownerOf = (item) => item.person ?? users.find((u) => u.id === item.ownerId);
 const orList = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words.at(-1)}` : words[0]);
@@ -98,7 +93,7 @@ export default function App() {
     ...Object.values(deals).filter((d) => d.stage !== 'proposed').flatMap((d) => d.gives.map((g) => g.item)),
     ...Object.entries(requests).filter(([, r]) => r.stage === 'accepted' || r.stage === 'received').map(([id]) => id), // free gifts given to you
   ]), [deals, requests]);
-  const market = useMemo(() => allItems.filter((i) => !locked.has(i.id) && !expired(i) && !isDigital(i)), [allItems, locked]);
+  const market = useMemo(() => allItems.filter((i) => !locked.has(i.id) && !oldCard(i)), [allItems, locked]);
   // Same city first: a ₹600 gift isn't worth a courier across India, so a hand-over nearby wins.
   const myCity = account?.city?.trim().toLowerCase();
   const near = (person) => Boolean(myCity) && person?.city?.toLowerCase() === myCity;
@@ -171,8 +166,8 @@ export default function App() {
   // Gifts still with their owner: not swapped away, not already given to you.
   // Real users' gifts come first, then the sample community's.
   const available = [
-    ...community.filter((i) => !i.taken && !expired(i) && !isDigital(i)), // digital gifts are no longer offered
-    ...sampleItems.filter((i) => dealOf.get(i.id)?.stage !== 'done' && requests[i.id]?.stage !== 'received' && !expired(i)),
+    ...community.filter((i) => !i.taken && !oldCard(i)),
+    ...sampleItems.filter((i) => dealOf.get(i.id)?.stage !== 'done' && requests[i.id]?.stage !== 'received'),
   ];
   const swapFor = new Map();
   for (const sw of shownSwaps) for (const g of sw.gives) if (g.to.id === 'me' && !swapFor.has(g.item.id)) swapFor.set(g.item.id, sw);
@@ -210,7 +205,7 @@ export default function App() {
     setWants(s.wants);
     setRequests(s.requests);
     setDeals(s.deals);
-    setMine(s.mine.filter((i) => !isDigital(i))); // digital gifts are no longer offered
+    setMine(s.mine.filter((i) => !oldCard(i)));
     lastSaved.current = s.account ? JSON.stringify({ account: acc, wants: s.wants, requests: s.requests, deals: s.deals }) : '';
     setLoadState({ state: 'done' });
     return acc;
@@ -335,8 +330,7 @@ export default function App() {
       if (fresh(`${other}Pin`) && send) text = `${them} chose a delivery address. You can book the pickup of the ${send.title}.`;
       if (fresh(`${other}SentAt`) && receive) {
         const booked = json(a, `${other}Ship`);
-        text = isDigitalLeg(receive) ? `${them} entered the code for the ${receive.title}.`
-          : booked ? `${them} booked a ${booked.courier} pickup for the ${receive.title}.${booked.paidAt ? '' : ` Pay ₹${booked.price} shipping to confirm it.`}`
+        text = booked ? `${them} booked a ${booked.courier} pickup for the ${receive.title}.${booked.paidAt ? '' : ` Pay ₹${booked.price} shipping to confirm it.`}`
             : `${them} sent the ${receive.title}.`;
       }
       const mine = send && json(a, `${mySide}Ship`);
@@ -461,7 +455,7 @@ export default function App() {
   const askFor = (kind) => (item) => {
     if (signedUp) return setAsking({ item, send: item.real ? askReal : kind === 'want' ? want : request });
     sessionStorage.setItem('regift.pending', JSON.stringify({ id: item.id, kind }));
-    setNotice(`Create your account to ask ${ownerOf(item).name} for the ${isDigital(item) ? item.title : item.title.toLowerCase()}.`);
+    setNotice(`Create your account to ask ${ownerOf(item).name} for the ${item.title.toLowerCase()}.`);
     go('account');
   };
   useEffect(() => {
@@ -602,7 +596,7 @@ export default function App() {
       <footer className="footer">
         <div className="wrap footer-inner">
           <span className="logo">The Real Santa</span>
-          <span>Gifts from real accounts show first. The ten sample people are demo data.</span>
+          <span>A Winter Hacks demo, built on AWS. Real people’s gifts show first, then sample ones.</span>
           <span className="footer-links">
             <a href="/how.html">How it works</a>
             <a href="/faq.html">FAQ</a>
@@ -623,7 +617,7 @@ function AccountStatus({ load, onRetry }) {
   return (
     <section className="panel load-panel" role="alert">
       <h2>Couldn't load your account</h2>
-      <p>AWS didn't answer this time. Your profile and gifts are safe: nothing was lost.</p>
+      <p>AWS didn't answer. Your profile and gifts are safe.</p>
       <p className="meta load-why">{load.why}</p>
       <button type="button" className="btn primary" onClick={onRetry}>Try again</button>
     </section>
@@ -635,7 +629,7 @@ function AskDialog({ item, onSend, onClose }) {
   const ref = useRef(null);
   const [note, setNote] = useState('');
   const owner = ownerOf(item);
-  const what = isDigital(item) ? item.title : item.title.toLowerCase(); // keep brand names like Spotify as they are
+  const what = item.title.toLowerCase();
   useEffect(() => { ref.current.showModal(); }, []);
   const submit = (e) => {
     e.preventDefault();
@@ -650,13 +644,13 @@ function AskDialog({ item, onSend, onClose }) {
           <span className="label">Add a note (optional)</span>
           <textarea autoFocus rows={3} maxLength={NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit(e); }}
-            placeholder={`Hi ${owner.name}! I'd really use this. Happy to pick it up in ${owner.city}.`} />
+            placeholder={`Hi ${owner.name}! I'd use this.`} />
           <small>{note.length}/{NOTE_MAX}</small>
         </label>
-        {item.real && !isDigital(item) && (
+        {item.real && (
           <p className="meta ship-note"><Truck size={14} /> {item.giveaway
             ? 'Free gift: if they say yes, you pay the shipping (shown before you pay).'
-            : "If you swap, you each pay to send your own gift. A courier picks it up from the door."}</p>
+            : 'In a swap, you each pay to ship your own gift, plus a deposit that comes back when the swap ends.'}</p>
         )}
         <div className="ask-actions">
           <button type="button" className="btn" onClick={() => ref.current.close()}>Cancel</button>
@@ -727,7 +721,7 @@ function Live({ activity, onSwaps }) {
       <p className="status-line">
         <i className="dot live" />
         <span className="live-label">Live</span>
-        <span className="live-sub">Sample community</span>
+        <span className="live-sub">Example swaps</span>
         <span className="pill-count"><Counter value={cycles} /> swaps in motion</span>
       </p>
       <dl className="stats">
@@ -771,9 +765,8 @@ function Counter({ value }) {
   return <span ref={ref}>0</span>;
 }
 
-// Physical gifts only. Digital gifts (gift cards, codes) were taken off the site: a code can't be checked before it's used.
 const blank = {
-  title: '', category: 'kitchen', lo: '', hi: '', condition: 'Unopened', giftedBy: '', giveaway: false, note: '',
+  title: '', category: 'kitchen', lo: '', hi: '', condition: 'Unopened', giveaway: false, note: '', weightKg: null,
 };
 const NOTE_MAX = 200;
 
@@ -782,6 +775,7 @@ function ListGift({ onAdd }) {
   const [photo, setPhoto] = useState(null);
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [scout, setScout] = useState({ busy: false, found: null, error: '' });
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
 
   async function pick(file) {
@@ -789,8 +783,25 @@ function ListGift({ onAdd }) {
     try {
       setPhoto(await shrink(file));
       setError('');
+      setScout({ busy: false, found: null, error: '' });
     } catch {
       setError("Couldn't read that photo. Try a JPG or PNG.");
+    }
+  }
+  // Amazon Bedrock names the gift in the photo and looks up its price in India and its weight.
+  async function lookUp() {
+    setScout({ busy: true, found: null, error: '' });
+    try {
+      const r = await describeGift(photo);
+      setForm((f) => ({
+        ...f, title: r.title || f.title, category: CATEGORIES.includes(r.category) ? r.category : f.category,
+        condition: CONDITIONS.includes(r.condition) ? r.condition : f.condition,
+        lo: r.lo ? String(r.lo) : f.lo, hi: r.hi ? String(r.hi) : f.hi, weightKg: r.weightKg ?? null,
+      }));
+      setScout({ busy: false, found: r, error: '' });
+    } catch (err) {
+      const off = /not allowed|AccessDenied|not authorized/i.test(err.message ?? '');
+      setScout({ busy: false, found: null, error: off ? "The photo lookup isn't switched on yet. Fill it in yourself." : err.message || "Couldn't look it up. Fill it in yourself." });
     }
   }
   function submit(e) {
@@ -799,12 +810,13 @@ function ListGift({ onAdd }) {
     onAdd({
       id: crypto.randomUUID(), ownerId: 'me', photo, title: form.title.trim(), category: form.category,
       value: [Math.min(lo, hi), Math.max(lo, hi)], condition: form.condition,
-      giftedBy: form.giftedBy || null, giveaway: form.giveaway, note: form.note.trim() || null,
-      kind: 'physical', expires: null,
+      giftedBy: null, giveaway: form.giveaway, note: form.note.trim() || null,
+      kind: 'physical', expires: null, weightKg: form.weightKg ?? null,
     });
     setForm(blank);
     setPhoto(null);
     setError('');
+    setScout({ busy: false, found: null, error: '' });
   }
 
   return (
@@ -855,12 +867,7 @@ function ListGift({ onAdd }) {
           <Field label="Value to (₹)" span={2}>
             <input type="number" min="0" inputMode="numeric" value={form.hi} onChange={set('hi')} />
           </Field>
-          <Field label="Who gave it to you?" hint={<><EyeOff size={14} /> They won't see this listing.</>} span={6}>
-            <select value={form.giftedBy} onChange={set('giftedBy')} data-lenis-prevent>
-              <option value="">Someone not on The Real Santa</option>
-              {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-            </select>
-          </Field>
+          {cloud && <Scout photo={photo} scout={scout} onLookUp={lookUp} />}
         </div>
         <div className="list-foot">
           <label className="check">
@@ -871,6 +878,25 @@ function ListGift({ onAdd }) {
         </div>
       </form>
     </section>
+  );
+}
+
+// The photo lookup: one button, then what it found and where (the price comes from the web when it can).
+function Scout({ photo, scout, onLookUp }) {
+  const f = scout.found;
+  return (
+    <div className="field span-6 scout">
+      <button type="button" className="btn sm" disabled={!photo || scout.busy} onClick={onLookUp}>
+        <ScanSearch size={16} /> {scout.busy ? 'Looking it up…' : f ? 'Look it up again' : 'Fill in from the photo'}
+      </button>
+      <small className={`meta ${scout.error ? 'error' : ''}`} role="status">
+        {scout.error || (f
+          ? <>{f.priced === 'web' ? 'Price new online' : 'Rough price new'}: {rupees([f.lo, f.hi])}{f.weightKg ? ` · about ${f.weightKg} kg` : ''}
+            {f.sources?.length > 0 && <> · from {f.sources.map((s, i) => <Fragment key={s.url}>{i > 0 && ', '}<a href={s.url} target="_blank" rel="noreferrer">{s.title}</a></Fragment>)}</>}. Check it before you list.</>
+          : scout.busy ? 'Amazon Bedrock is reading the photo and checking prices online.'
+          : photo ? 'AI names it and finds its price and weight online.' : 'Add a photo, and AI can fill this in.')}
+      </small>
+    </div>
   );
 }
 
@@ -989,7 +1015,7 @@ function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, communit
         </>
       )}
       {picking && (
-        <PickDialog ask={picking} gifts={community.filter((i) => i.ownerId === picking.asker && !i.taken && !expired(i))} onClose={() => setPicking(null)}
+        <PickDialog ask={picking} gifts={community.filter((i) => i.ownerId === picking.asker && !i.taken && !oldCard(i))} onClose={() => setPicking(null)}
           onPick={(g) => answer(picking, { status: 'proposed', offerId: g.id, offerTitle: g.title, offerKind: g.kind ?? 'physical' }, `Swap offered to ${firstName(picking.askerName)}.`)} />
       )}
     </>
@@ -1037,7 +1063,6 @@ function legs(a, me) {
   return { all, free, send: all.find((l) => l.from === mine), receive: all.find((l) => l.to === mine) };
 }
 const shipOf = (a, leg) => parseShip(a[`${leg.from}Ship`]);
-const isDigitalLeg = (l) => l.kind === 'digital';
 // --- Handover: what each person still has to do, and what's waiting on you (for the Account badge).
 // Requests made before the kind was stored on them fall back to 'physical' here; the panel checks the gift itself.
 function handoverTodo(a, me) {
@@ -1050,14 +1075,12 @@ function handoverTodo(a, me) {
   if (j.phase === 'setup') {
     return Boolean(
       (j.swap && !parseShip(a[`${mySide}Deposit`])?.paidAt)
-      || (receive && !isDigitalLeg(receive) && !a[`${mySide}Pin`])
-      || (send && (isDigitalLeg(send) ? !a[`${send.from}SentAt`] : !ship && a[`${send.to}Pin`]))
+      || (receive && !a[`${mySide}Pin`])
+      || (send && !ship && a[`${send.to}Pin`])
       || (theirs && theirs.payer === 'receiver' && !theirs.paidAt),
     );
   }
-  if (j.phase === 'pickup') return false; // the courier collects by itself
-  // At the door the courier records it; only a code needs you to say whether it works.
-  if (j.phase === 'door' || j.phase === 'transit') return Boolean(receive && isDigitalLeg(receive) && j.stepOf(receive) === DOOR_STEPS.length - 1 && !a[`${mySide}Got`]);
+  // From pickup on, the courier records every step by itself.
   return false;
 }
 
@@ -1090,7 +1113,7 @@ function Handover({ a, me, myCity, place, savePlace, itemOf, answer, pay }) {
   const mySide = a.giftOwner === me ? 'owner' : 'asker';
   const other = mySide === 'owner' ? 'asker' : 'owner';
   const them = firstName(a.giftOwner === me ? a.askerName : a.ownerName) || 'They';
-  const legacy = all.some((l) => !isDigitalLeg(l) && a[`${l.from}SentAt`] && !a[`${l.from}Ship`]);
+  const legacy = all.some((l) => a[`${l.from}SentAt`] && !a[`${l.from}Ship`]);
   const j = journey(a, all);
   // The last payment books the courier on the server. If that didn't go through, whichever app is open asks again:
   // the server books only once, however many ask at the same moment.
@@ -1112,7 +1135,7 @@ function Handover({ a, me, myCity, place, savePlace, itemOf, answer, pay }) {
       {j.phase === 'setup' && (
         <>
           {j.swap && <DepositStep a={a} side={mySide} other={other} them={them} gift={itemOf(receive.id)} getting={receive} pay={pay} />}
-          {receive && !isDigitalLeg(receive) && (
+          {receive && (
             <AddressStep a={a} side={mySide} them={them} place={place} savePlace={savePlace} answer={answer} purpose="deliver" />
           )}
           {receive && <IncomingStep a={a} leg={receive} them={them} pay={pay} />}
@@ -1120,7 +1143,7 @@ function Handover({ a, me, myCity, place, savePlace, itemOf, answer, pay }) {
             <SendStep a={a} leg={send} them={them} item={itemOf(send.id)} answer={answer} pay={pay} free={parts.free}
               place={place} savePlace={savePlace} from={{ city: city[send.from], pin: place.pin }} to={{ city: city[send.to], pin: a[`${send.to}Pin`] }} />
           )}
-          <p className="demo-note left">Nothing is picked up until {j.swap ? 'you have both paid your deposits and booked and paid your pickups' : 'the pickup is booked and paid'}. Until then either of you can cancel and get everything back. Refunds take 5–7 working days to reach you. <button type="button" className="link-btn" onClick={openGuide}>How your money works</button></p>
+          <p className="demo-note left">Nothing is picked up until {j.swap ? 'both deposits and pickups are paid' : 'the pickup is booked and paid'}. Until then, either of you can cancel for a full refund. <button type="button" className="link-btn" onClick={openGuide}>How your money works</button></p>
         </>
       )}
       {j.phase === 'pickup' && (
@@ -1128,11 +1151,10 @@ function Handover({ a, me, myCity, place, savePlace, itemOf, answer, pay }) {
       )}
       {(j.phase === 'transit' || j.phase === 'door') && (
         <>
-          {j.swap && <p className="meta">Both parcels were collected on the same day, so they travel together.</p>}
           <Journey j={j} legs={all} a={a} mySide={mySide} />
           {receive && <DoorStep a={a} j={j} leg={receive} them={them} item={itemOf(receive.id)} answer={answer} />}
           {send && j.gotOf(send) === 'ok' && j.phase !== 'done' && done(`${them} accepted your ${send.title}.`)}
-          {send && !isDigitalLeg(send) && j.deliveredAt(send) && !j.gotOf(send) && (
+          {send && j.deliveredAt(send) && !j.gotOf(send) && (
             <p className="meta">Delivered to {them}. They can report a problem until {clock(j.checkBy(send))}; after that it counts as accepted.</p>
           )}
         </>
@@ -1169,7 +1191,6 @@ function PayButton({ a, field, pay, done, children }) {
   const go = async () => { setBusy(true); await pay(a, field, done); setBusy(false); };
   return <button type="button" className="btn primary sm" disabled={busy} onClick={go}>{busy ? 'Paying…' : children}</button>;
 }
-const PAY_NOTE = 'Paid through a demo payment gateway (a stand-in for Razorpay): no real money moves.';
 
 // Swaps: each person pays a refundable deposit, worth the gift they receive (capped).
 function DepositStep({ a, side, other, them, gift, getting, pay }) {
@@ -1180,15 +1201,20 @@ function DepositStep({ a, side, other, them, gift, getting, pay }) {
     <section className="leg">
       <h4>Deposit</h4>
       {mine?.paidAt ? (
-        <p className="leg-state ok"><PackageCheck size={16} /> You paid {rs(mine.amount)}. Refunded when you both accept.</p>
+        <p className="leg-state ok"><PackageCheck size={16} /> You paid {rs(mine.amount)}. It comes back when the swap ends.</p>
       ) : (
         <p className="request-next">
-          <span>Pay a refundable {rs(amount)} deposit, the value of the {getting?.title} you're getting. You get it back when the swap ends, even if it's called off. You lose it only if you send something that doesn't match your listing, or keep theirs without sending yours: then it goes to {them}. By paying you agree to this. Refunds take 5–7 working days.</span>
+          <span className="deposit-lines">
+            <b>Pay a {rs(amount)} deposit now. It's not a price: it matches the value of the {getting?.title} you're getting.</b>
+            <span>It comes back when the swap ends. Banks take 5–7 working days.</span>
+            <span>You lose it to {them} only if you send the wrong thing, or keep theirs and send nothing. If the courier misses your pickup, the return trip can take a little of it.</span>
+            <span>We hold it through Razorpay, never {them}. Paying means you agree.</span>
+          </span>
           <PayButton a={a} field={`${side}Deposit`} pay={pay} done={`Deposit of ${rs(amount)} paid.`}>Pay {rs(amount)}</PayButton>
         </p>
       )}
       <p className="meta">{them}: {theirs?.paidAt ? `paid ${rs(theirs.amount)}` : 'not paid yet'}.</p>
-      {!mine?.paidAt && <p className="demo-note left">{PAY_NOTE} <button type="button" className="link-btn" onClick={openGuide}>How your money works</button></p>}
+      {!mine?.paidAt && <p className="demo-note left"><button type="button" className="link-btn" onClick={openGuide}>How your money works</button></p>}
     </section>
   );
 }
@@ -1230,7 +1256,7 @@ function AddressStep({ a, side, them, place, savePlace, answer, purpose }) {
             <label className="field"><span className="label">PIN code</span>
               <input required inputMode="numeric" pattern="[1-9][0-9]{5}" title="6 digits" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value)} /></label>
           </div>
-          <small className="meta">Saved to your private profile and given only to the courier. {them} never sees it.</small>
+          <small className="meta">Private: only the courier gets it, never {them}.</small>
           <button className="btn primary sm">Save address</button>
         </form>
       )}
@@ -1238,10 +1264,9 @@ function AddressStep({ a, side, them, place, savePlace, answer, purpose }) {
   );
 }
 
-// What's coming to you, before pickup: a free gift's shipping is yours to pay; a code arrives when it's entered.
+// What's coming to you, before pickup: a free gift's shipping is yours to pay.
 function IncomingStep({ a, leg, them, pay }) {
   const ship = shipOf(a, leg);
-  if (isDigitalLeg(leg)) return null;
   if (!ship) return <p className="meta">Waiting for {them} to book the pickup of the {leg.title}.</p>;
   if (ship.payer === 'receiver' && !ship.paidAt) {
     return (
@@ -1251,7 +1276,6 @@ function IncomingStep({ a, leg, them, pay }) {
           <span>{them} booked a {ship.courier} pickup. Free gifts ship at the receiver's cost.</span>
           <PayButton a={a} field={`${leg.from}Ship`} pay={pay} done={`Shipping paid. ${them}'s pickup is on.`}>Pay {rs(ship.price)}</PayButton>
         </p>
-        <p className="demo-note left">{PAY_NOTE}</p>
       </section>
     );
   }
@@ -1267,30 +1291,17 @@ function SendStep({ a, leg, them, item, answer, pay, free, place, savePlace, fro
   const [photo, setPhoto] = useState(null);
   const [picked, setCourier] = useState(couriers[0].name);
   const courier = couriers.some((c) => c.name === picked) ? picked : couriers[0].name;
-  const [size, setSize] = useState('small');
+  // The weight found from the photo picks the size; the sender can still change it.
+  const [size, setSize] = useState(() => (item?.weightKg > 5 ? 'large' : item?.weightKg > 1 ? 'medium' : 'small'));
   const days = theirDay ? [theirDay] : pickupDays();
   const [chosenDay, setDay] = useState(days[0]);
   const day = theirDay ?? chosenDay;
   const [slot, setSlot] = useState(SLOTS[0]);
-  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const ship = shipOf(a, leg);
   const payer = payerOf(free);
   const q = quote(courier, size, from.city, to.city, from.pin, to.pin);
-  const digital = isDigitalLeg(leg);
-  if (digital) {
-    if (a[`${leg.from}SentAt`]) return <p className="leg-state ok"><PackageCheck size={16} /> Code for the {leg.title} entered. {them} sees it once both sides are handed over.</p>;
-    return (
-      <form className="leg-form leg" onSubmit={(e) => { e.preventDefault(); answer(a, { [`${leg.from}Code`]: code.trim(), [`${leg.from}SentAt`]: new Date().toISOString() }, 'Code saved.'); }}>
-        <h4>You send: {leg.title}</h4>
-        <label className="field"><span className="label">Code or PIN</span>
-          <input required maxLength={120} value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. 1234-ABCD-5678" />
-          <small>{them} sees it only once both sides are handed over.</small></label>
-        <button className="btn primary sm">Save code</button>
-      </form>
-    );
-  }
   if (ship) {
     return (
       <section className="leg">
@@ -1298,7 +1309,7 @@ function SendStep({ a, leg, them, item, answer, pay, free, place, savePlace, fro
         <p className="leg-state ok"><Truck size={16} /> {ship.courier} pickup booked, {dayLabel(ship.day)}, {ship.slot} · tracking {a[`${leg.from}Tracking`]}</p>
         {ship.payer === 'sender' && !ship.paidAt ? (
           <p className="request-next">
-            <span>Pay {rs(ship.price)} to confirm the pickup. Nothing is collected until it's paid.</span>
+            <span>Pay {rs(ship.price)} to confirm the pickup.</span>
             <PayButton a={a} field={`${leg.from}Ship`} pay={pay} done={`Paid ${rs(ship.price)}. ${ship.courier} pickup confirmed.`}>Pay {rs(ship.price)}</PayButton>
           </p>
         ) : (
@@ -1325,7 +1336,7 @@ function SendStep({ a, leg, them, item, answer, pay, free, place, savePlace, fro
   };
   const book = async (e) => {
     e.preventDefault();
-    if (!photo) return setError(`Add a photo of the ${leg.title} you're packing. ${them} compares it with your listing at the door.`);
+    if (!photo) return setError(`Add a photo of the ${leg.title} you're packing.`);
     setBusy(true);
     try {
       const at = new Date().toISOString();
@@ -1379,11 +1390,11 @@ function SendStep({ a, leg, them, item, answer, pay, free, place, savePlace, fro
       {item?.value?.[0] > 0 && q.price > item.value[0] && <p className="meta">Shipping ({rs(q.price)}) costs more than this gift's listed value ({rs(item.value[0])}).</p>}
       <p className="quote">
         <b>{rs(q.price)}</b> · arrives {q.days[0] === q.days[1] ? `in ${q.days[0]} day` : `in ${q.days[0]}–${q.days[1]} days`} after pickup
-        {' · '}{payer === 'sender' ? 'you pay (you each pay to send your own gift)' : `${them} pays (free gifts ship at the receiver's cost)`}
+        {' · '}{payer === 'sender' ? 'you pay (each of you ships your own)' : `${them} pays (free gift)`}
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="btn primary sm" disabled={busy}>{busy ? 'Booking…' : payer === 'sender' ? `Book pickup and pay ${rs(q.price)}` : 'Book pickup'}</button>
-      <p className="demo-note left">Demo courier: no real pickup is booked. {payer === 'sender' && PAY_NOTE}</p>
+      <p className="demo-note left">Demo courier: no real pickup is booked.</p>
     </form>
   );
 }
@@ -1394,9 +1405,9 @@ function SendStep({ a, leg, them, item, answer, pay, free, place, savePlace, fro
 function PickupStep({ a, j, send, receive, them, bookError }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const mine = send && !isDigitalLeg(send) ? shipOf(a, send) : null;
-  const collected = (l) => l && !isDigitalLeg(l) && j.stepOf(l) >= 0;
-  const parcels = [mine && `your ${send.title}`, receive && !isDigitalLeg(receive) && `${them}'s ${receive.title}`].filter(Boolean).join(' and ');
+  const mine = send ? shipOf(a, send) : null;
+  const collected = (l) => l && j.stepOf(l) >= 0;
+  const parcels = [mine && `your ${send.title}`, receive && `${them}'s ${receive.title}`].filter(Boolean).join(' and ');
   const report = async () => {
     setBusy(true);
     try { await demoReport(a.id, 'not_collected'); } catch (e) { setError(e.message); }
@@ -1409,17 +1420,17 @@ function PickupStep({ a, j, send, receive, them, bookError }) {
         <Truck size={18} /> {!j.pickupId ? 'Booking the courier…' : `${mine?.courier ?? 'The courier'} is on the way to collect ${parcels}.`}
       </p>
       {bookError && <p className="error" role="alert">Couldn't book the courier: {bookError}</p>}
-      {collected(send) && <p className="leg-state ok"><PackageCheck size={16} /> Your {send.title} is collected and at the hub{j.swap ? `, waiting for ${them}'s` : ''}.</p>}
+      {collected(send) && <p className="leg-state ok"><PackageCheck size={16} /> Your {send.title} is collected{j.swap ? `, waiting for ${them}'s` : ''}.</p>}
       {collected(receive) && <p className="meta">{them}'s {receive.title} is collected.</p>}
       <p className="meta">
-        In a real swap the courier comes at the slot you booked{mine ? ` (${dayLabel(mine.day)}, ${mine.slot})` : ''}: keep the parcel packed and ready.
-        {j.swap && ' Both parcels go to their hubs first, and neither moves on until both are collected.'} Every update here comes from the courier.
+        In a real swap the courier comes at your slot{mine ? ` (${dayLabel(mine.day)}, ${mine.slot})` : ''}: keep the parcel packed.
+        {j.swap && ' Neither parcel moves on until both are collected.'} Updates come from the courier.
       </p>
       {mine && j.pickupId && !collected(send) && (
         <details className="demo-tools">
-          <summary>Demo tools</summary>
+          <summary>For testing only</summary>
           <p className="request-next">
-            <span>Send the report a courier's driver would: they couldn't collect your parcel (say, nobody home).</span>
+            <span>Pretend the courier couldn't collect your parcel.</span>
             <button type="button" className="btn sm" disabled={busy} onClick={report}>Courier couldn't collect mine</button>
           </p>
           {error && <p className="error" role="alert">{error}</p>}
@@ -1431,7 +1442,7 @@ function PickupStep({ a, j, send, receive, them, bookError }) {
 
 // The parcels' shared journey, step by step.
 function Journey({ j, legs: ls, a, mySide }) {
-  const physical = ls.filter((l) => !isDigitalLeg(l));
+  const physical = ls;
   if (!physical.length) return null;
   return (
     <section className="leg">
@@ -1453,21 +1464,20 @@ function Journey({ j, legs: ls, a, mySide }) {
           </div>
         );
       })}
-      <p className="demo-note left">Updates come from the courier's webhook. The stand-in courier moves a step every 15 seconds, not every day.</p>
+      <p className="demo-note left">Demo courier: it moves a step every 15 seconds, not every day.</p>
     </section>
   );
 }
 
 // What's coming to you. A parcel: compare the packing photo with the listing while it travels. Couriers don't open
 // boxes at the door, so you take it, open it, and have the check time to say it matches or report a problem (both
-// parcels then go back). Say nothing and it counts as accepted. A code has no courier: you say if it works.
+// parcels then go back). Say nothing and it counts as accepted.
 function DoorStep({ a, j, leg, them, item, answer }) {
   const [issue, setIssue] = useState(null);
   const [error, setError] = useState('');
   const proof = useSigned(a[`${leg.from}Proof`]);
-  const digital = isDigitalLeg(leg);
   const atDoor = j.stepOf(leg) === DOOR_STEPS.length - 1;
-  const delivered = !digital && j.deliveredAt(leg);
+  const delivered = j.deliveredAt(leg);
   const got = j.gotOf(leg);
   // The server marks the swap finished once every side has accepted, and orders the returns after a problem.
   const decide = (fields, text) => answer(a, fields, text);
@@ -1476,11 +1486,11 @@ function DoorStep({ a, j, leg, them, item, answer }) {
     <form className="leg-form" onSubmit={(e) => {
       e.preventDefault();
       if (!issue.trim()) return;
-      decide({ [`${leg.to}Got`]: 'problem', [`${leg.to}Issue`]: issue.trim() }, digital ? 'Reported. Both sides go back.' : `Reported. ${back}`);
+      decide({ [`${leg.to}Got`]: 'problem', [`${leg.to}Issue`]: issue.trim() }, `Reported. ${back}`);
     }}>
       <label className="field"><span className="label">What's wrong?</span>
         <textarea rows={2} required autoFocus maxLength={300} value={issue ?? ''} onChange={(e) => setIssue(e.target.value)}
-          placeholder={digital ? 'e.g. the code says already used' : 'e.g. a different item, damaged, missing parts'} /></label>
+          placeholder="e.g. a different item, damaged, missing parts" /></label>
       <p className="request-next">
         <button className="btn primary sm">Report it</button>
         <button type="button" className="btn sm quiet" onClick={() => setIssue(null)}>Back</button>
@@ -1488,21 +1498,6 @@ function DoorStep({ a, j, leg, them, item, answer }) {
     </form>
   );
   if (got === 'ok') return null;
-  if (digital) {
-    if (!atDoor) return null;
-    return (
-      <section className="leg door">
-        <h4>Code from {them}: {leg.title}</h4>
-        <p className="leg-code"><span>Code</span><code>{a[`${leg.from}Code`]}</code></p>
-        {issue === null ? (
-          <p className="request-next">
-            <button type="button" className="btn primary sm" onClick={() => decide({ [`${leg.to}Got`]: 'ok' }, 'Code accepted.')}>Code works</button>
-            <button type="button" className="btn sm quiet" onClick={() => setIssue('')}>Code doesn't work</button>
-          </p>
-        ) : refuseForm}
-      </section>
-    );
-  }
   const notHome = () => demoReport(a.id, 'not_home').then(() => setError(''), (err) => setError(err.message));
   return (
     <section className={`leg ${atDoor || delivered ? 'door' : ''}`}>
@@ -1525,18 +1520,18 @@ function DoorStep({ a, j, leg, them, item, answer }) {
         ) : refuseForm
       ) : atDoor ? (
         <>
-          <p className="pickup-now"><Truck size={18} /> The courier is at your door. Take the parcel; you check it once it's delivered.</p>
+          <p className="pickup-now"><Truck size={18} /> The courier is at your door. Take the parcel, then check it.</p>
           <details className="demo-tools">
-            <summary>Demo tools</summary>
+            <summary>For testing only</summary>
             <p className="request-next">
-              <span>Send the report a driver would if nobody was home.</span>
+              <span>Pretend nobody was home.</span>
               <button type="button" className="btn sm" onClick={notHome}>Nobody home</button>
             </p>
             {error && <p className="error" role="alert">{error}</p>}
           </details>
         </>
       ) : (
-        <p className="meta">Check now that the packing photo shows what was listed. Once it's delivered you open it and say if it matches.</p>
+        <p className="meta">Check the packing photo against the listing now. Once delivered, open it and say if it matches.</p>
       )}
     </section>
   );
@@ -1562,11 +1557,11 @@ function Outcome({ a, j, all, mySide, other, them, send, receive, answer }) {
   } else if (j.phase === 'pickup-failed') {
     const iFailed = j.failed.includes(mySide);
     head = iFailed
-      ? `The courier couldn't collect your ${send?.title}, so the swap is called off. ${them}'s parcel goes back to them from the hub.`
-      : `The courier couldn't collect ${them}'s ${receive?.title}, so the swap is called off.${send && !isDigitalLeg(send) ? ` Your ${send.title} comes back to you from the hub.` : ''}`;
+      ? `The courier couldn't collect your ${send?.title}, so the swap is called off. ${them}'s parcel goes back to them.`
+      : `The courier couldn't collect ${them}'s ${receive?.title}, so the swap is called off.${send ? ` Your ${send.title} comes back to you.` : ''}`;
     tone = '';
   } else if (j.phase === 'refused') {
-    if (j.dispute) { head = 'You both reported a problem. Both parcels go back, and the deposits are held while it is reviewed.'; tone = 'bad'; }
+    if (j.dispute) { head = 'You both reported a problem. Both parcels go back; deposits wait while we review it.'; tone = 'bad'; }
     else if (j.refused.includes(mySide)) { head = `${them} reported a problem with your ${send?.title}: "${a[`${other}Issue`] ?? ''}". ${j.swap ? 'Both parcels go back to their senders.' : 'It comes back to you.'}`; tone = 'bad'; }
     else head = `You reported a problem with the ${receive?.title}. ${j.swap ? 'Both parcels go back to their senders.' : `It goes back to ${them}.`}`;
   }
@@ -1586,13 +1581,13 @@ function Outcome({ a, j, all, mySide, other, them, send, receive, answer }) {
           {lines.map((l) => <li key={l.text}><span>{l.text}</span><b className={l.amount < 0 ? 'neg' : ''}>{l.amount ? `${l.amount < 0 ? '−' : '+'}${rs(l.amount)}` : ''}</b></li>)}
         </ul>
       )}
-      {gateway && refund?.amount > 0 && <p className="leg-state ok"><PackageCheck size={16} /> {rs(refund.amount)} refunded to the card or UPI account you paid with. Your bank shows it in 5–7 working days.</p>}
+      {gateway && refund?.amount > 0 && <p className="leg-state ok"><PackageCheck size={16} /> {rs(refund.amount)} refunded to the card or UPI you paid with. Banks take 5–7 working days.</p>}
       {gateway && !refund && moneyFinal(j) && lines.some((l) => l.kind === 'back') && <p className="meta">Sending your refund…</p>}
-      {gateway && !moneyFinal(j) && lines.some((l) => l.kind === 'back') && <p className="meta">Refunds go out once {j.dispute ? 'the dispute is settled' : 'every parcel is back home'}.</p>}
+      {gateway && !moneyFinal(j) && lines.some((l) => l.kind === 'back') && <p className="meta">Refunds go out once {j.dispute ? 'the problem is sorted out' : 'every parcel is back home'}.</p>}
       {payout > 0 && moneyFinal(j) && (sentTo
-        ? <p className="leg-state ok"><PackageCheck size={16} /> {rs(sentTo.amount)} from {them}'s deposit goes to {sentTo.upi} within 7 working days.</p>
+        ? <p className="leg-state ok"><PackageCheck size={16} /> {rs(sentTo.amount)} from {them}'s deposit goes to {sentTo.upi} in 5–7 working days.</p>
         : <UpiForm amount={payout} them={them} onSend={(upi) => answer(a, { [`${mySide}Upi`]: upi }, `We'll send ${rs(payout)} to ${upi}.`)} />)}
-      {lines.length > 0 && <p className="demo-note left">{gateway ? 'Demo payment gateway: no real money moved.' : 'Demo payments: no real money moved. Real refunds take 5–7 working days.'} <button type="button" className="link-btn" onClick={openGuide}>How your money works</button></p>}
+      {lines.length > 0 && <p className="demo-note left"><button type="button" className="link-btn" onClick={openGuide}>How your money works</button></p>}
     </section>
   );
 }
@@ -1687,7 +1682,7 @@ function Requests({ title, rows, req, deal, listed, onList, onSwap }) {
           if (r.stage === 'sent') next = <span>Delivered to {owner.name}. Waiting for them to see it…</span>;
           else if (free && r.stage === 'seen') next = <span>{owner.name} saw it and is deciding…</span>;
           else if (free && r.stage === 'accepted') next = (
-            <><span>{owner.name} said yes. {isDigital(item) ? "They'll share the code with you directly." : "Collect it, or they'll send it to you."}</span>
+            <><span>{owner.name} said yes. Collect it, or they'll send it to you.</span>
               <button className="btn primary sm" onClick={() => req.stepRequest(id, 'received')}>Mark received</button></>
           );
           else if (free) next = <span>Received from {owner.name}.</span>;
@@ -1751,19 +1746,17 @@ function MyGifts({ mine, received, dealOf, swapOf, onSwap, promised, remove, onL
             const p = promised.get(it.id); // promised to a real person
             const busy = (d && d.stage !== 'proposed') || Boolean(p);
             // A swap you could propose right now. (Plain "their wants match" lines were dropped: a match alone arranges nothing.)
-            const gone = expired(it);
-            const sw = !other && !p && !gone && swapOf.get(it.id);
+            const sw = !other && !p && swapOf.get(it.id);
             return (
               <article key={it.id} className={`tag item ${d?.stage === 'done' ? 'gone' : ''}`} data-reveal>
                 <Thumb item={it} />
                 <h3>{it.title}</h3>
                 <ItemMeta it={it} />
                 {it.note && <p className="note" title={it.note}>“{it.note}”</p>}
-                {(it.giftedBy || other || p || sw || gone) && (
+                {(it.giftedBy || other || p || sw) && (
                   <p className="pills">
                     {p && <span className={`pill ${p.problem ? 'expired' : 'ready'}`}>{p.problem ? <TriangleAlert size={14} /> : <Truck size={14} />} {p.text}</span>}
-                    {gone && <span className="pill expired"><Clock size={14} /> Expired: nobody can use it now</span>}
-                    {other && <span className="pill ready"><Repeat size={14} /> {d.stage === 'sent' && isDigital(it) ? 'Code shared' : status[d.stage]} · {other}</span>}
+                    {other && <span className="pill ready"><Repeat size={14} /> {status[d.stage]} · {other}</span>}
                     {sw && (
                       <button type="button" className="pill ready" onClick={() => onSwap(sw.id)}>
                         <Repeat size={14} /> Swap possible with {sw.gives[0].to.name}
@@ -2065,7 +2058,7 @@ function CloudAuth({ notice, onSignedIn }) {
           <>
             <button type="button" className="btn google" disabled={busy}
               onClick={() => { setBusy(true); sessionStorage.setItem('regift.google', '1'); auth.google().catch((err) => { fail(authError(err)); setBusy(false); }); }}>
-              <GoogleMark /> Continue with Google
+              <GoogleMark /> {mode === 'signup' ? 'Continue with Google, no password' : 'Continue with Google'}
             </button>
             <p className="or"><span>or with email</span></p>
           </>
@@ -2267,10 +2260,8 @@ function SwapList({ swaps, deal }) {
           const at = STAGES.indexOf(sw.stage);
           const status = {
             proposed: <><Clock size={16} /> Waiting for {other.name} to accept…</>,
-            accepted: isDigital(yours.item)
-              ? <><Check size={16} /> {other.name} accepted. Share your {yours.item.title} code with {other.name} directly. We never store codes.</>
-              : <><Check size={16} /> {other.name} accepted. Send your {yours.item.title} to {other.name} in {other.city}.</>,
-            sent: <><Truck size={16} /> {isDigital(yours.item) ? 'Code shared' : 'Sent'}. Waiting for {other.name}'s {theirs.item.title}…</>,
+            accepted: <><Check size={16} /> {other.name} accepted. Send your {yours.item.title} to {other.name} in {other.city}.</>,
+            sent: <><Truck size={16} /> Sent. Waiting for {other.name}'s {theirs.item.title}…</>,
             done: <><Gift size={16} /> Swap complete. You got {other.name}'s {theirs.item.title}.</>,
           }[sw.stage];
           return (
@@ -2302,7 +2293,7 @@ function SwapList({ swaps, deal }) {
                 {status && <p key={sw.stage} className="swap-status" aria-live="polite">{status}</p>}
                 {!sw.stage && <button className="btn primary" onClick={() => deal.propose(sw)}>Propose swap</button>}
                 {sw.stage === 'proposed' && <button className="btn" onClick={() => deal.withdraw(sw.id)}>Withdraw</button>}
-                {sw.stage === 'accepted' && <button className="btn primary" onClick={() => deal.advance(sw.id, 'sent')}>{isDigital(sw.gives[0].item) ? "I've shared the code" : "I've sent it"}</button>}
+                {sw.stage === 'accepted' && <button className="btn primary" onClick={() => deal.advance(sw.id, 'sent')}>I've sent it</button>}
               </footer>
               {sw.stage && sw.stage !== 'done' && <p className="demo-note">Demo: sample people reply automatically.</p>}
             </article>
@@ -2328,7 +2319,6 @@ function Thumb({ item, small, tiny }) {
   return (
     <div className={`thumb ${small ? 'small' : ''} ${tiny ? 'tiny' : ''}`}>
       {item.photo ? <Photo src={item.photo} /> : <Icon size={tiny ? 18 : small ? 28 : 40} strokeWidth={1.5} />}
-      {isDigital(item) && !small && !tiny && <span className="kind-tag">Digital</span>}
     </div>
   );
 }
@@ -2351,13 +2341,7 @@ function Photo({ src, alt = '' }) {
   );
 }
 
-// Physical: condition and a value range. Digital: the exact balance and when it runs out.
+// Condition and a value range.
 function ItemMeta({ it }) {
-  if (!isDigital(it)) return <p className="meta">{it.condition} · <span className="nowrap">{rupees(it.value)}</span></p>;
-  return (
-    <p className="meta">
-      <span className="nowrap">₹{it.value[0].toLocaleString('en-IN')} balance</span>
-      {' · '}{it.expires ? <span className={`nowrap ${expired(it) ? 'expired' : ''}`}>{expired(it) ? 'expired' : 'until'} {monthLabel(it.expires)}</span> : 'no expiry'}
-    </p>
-  );
+  return <p className="meta">{it.condition} · <span className="nowrap">{rupees(it.value)}</span></p>;
 }

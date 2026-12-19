@@ -70,7 +70,7 @@ export default function MockCheckout() {
       )}
       {stage === 'paying' && <p className="co-state" role="status"><span className="co-spin" aria-hidden="true" /> Waiting for your {METHODS.find((m) => m.id === method).label === 'UPI' ? 'UPI app' : 'bank'}…</p>}
       {stage === 'paid' && <p className="co-state ok" role="status"><CheckCheck size={22} /> Payment successful</p>}
-      <p className="co-foot"><Lock size={12} /> Demo payment gateway, a stand-in for Razorpay. No real money moves.</p>
+      <p className="co-foot"><Lock size={12} /> Demo stand-in for Razorpay. No real money moves.</p>
     </dialog>
   );
 }

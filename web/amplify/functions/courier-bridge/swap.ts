@@ -105,15 +105,14 @@ async function judge(a: any, side: Side, f: Record<string, any>) {
   const sending = legs.find((l) => l.from === side);
   const getting = legs.find((l) => l.to === side);
 
-  // The receiver's check: a code once it's handed over; a parcel once the courier has delivered it, within the check
-  // time (couriers don't open boxes at the door, so the receiver opens it and reports).
+  // The receiver's check: once the courier has delivered the parcel, within the check time (couriers don't open boxes
+  // at the door, so the receiver opens it and reports).
   if (keys.some((k) => /(Got|Issue)$/.test(k))) {
     only(`${side}Got`, `${side}Issue`);
     if (!getting) fail('Nothing is coming to you.');
     if (['done', 'pickup-failed', 'refused'].includes(j.phase)) fail('This swap is already settled.');
-    const legacy = !getting!.digital && a[`${getting!.from}SentAt`] && !a[`${getting!.from}Ship`];
-    if (getting!.digital && !['door', 'transit'].includes(j.phase)) fail('The code has not been handed over yet.');
-    if (!getting!.digital && !legacy) {
+    const legacy = a[`${getting!.from}SentAt`] && !a[`${getting!.from}Ship`];
+    if (!legacy) {
       const deliveredAt = (parse(a.courier)?.events?.[getting!.from] ?? []).find((e: any) => e.s === 'delivered')?.at;
       if (!deliveredAt) fail('Check it once it has been delivered.');
       if (Date.now() > Date.parse(deliveredAt) + CHECK_MS) fail('The time to report a problem has passed, so it counts as accepted.');
@@ -136,20 +135,15 @@ async function judge(a: any, side: Side, f: Record<string, any>) {
   // Where your parcel is delivered: your saved address. Only its PIN code goes on the request.
   if (keys.includes(`${side}Pin`)) {
     only(`${side}Pin`);
-    if (!getting || getting.digital) fail('Nothing is being posted to you.');
+    if (!getting) fail('Nothing is being posted to you.');
     const me = await profileOf(subOf(side === 'owner' ? a.giftOwner : a.asker));
     if (!me?.address || !me?.pin) fail('Save your address first.');
     return { [`${side}Pin`]: me.pin };
   }
 
-  // What you send: a code, or a parcel's pickup (packing photo, courier, size, slot). Price and payer set here.
+  // What you send: a parcel's pickup (packing photo, courier, size, slot). Price and payer set here.
   if (!sending) fail('You are not sending anything in this request.');
   if (a[`${side}SentAt`]) fail('Already handed over.');
-  if (sending!.digital) {
-    only(`${side}Code`, `${side}SentAt`);
-    const code = clip(f[`${side}Code`], 120) || fail('Enter the code.');
-    return { [`${side}Code`]: code, [`${side}SentAt`]: now() };
-  }
   only(`${side}Proof`, `${side}Courier`, `${side}Tracking`, `${side}SentAt`, `${side}Ship`);
   const proof = String(f[`${side}Proof`] ?? '');
   if (!new RegExp(`^gifts/[^/]+/proof-${a.id}-${side}\\.jpg$`).test(proof)) fail('Add a photo of the item you are packing.');

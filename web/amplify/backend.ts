@@ -10,10 +10,11 @@ import { data } from './data/resource';
 import { storage } from './storage/resource';
 import { courierBridge } from './functions/courier-bridge/resource';
 import { courierMock } from './functions/courier-mock/resource';
+import { giftScout } from './functions/gift-scout/resource';
 
 // Cognito for sign-up/login, DynamoDB (via AppSync) so your stuff follows you to any device,
 // S3 for gift photos, and two Lambda functions for the courier: our bridge, and a stand-in courier company.
-const backend = defineBackend({ auth, data, storage, courierBridge, courierMock });
+const backend = defineBackend({ auth, data, storage, courierBridge, courierMock, giftScout });
 
 const bridge = backend.courierBridge.resources.lambda;
 const mock = backend.courierMock.resources.lambda;
@@ -43,3 +44,15 @@ new Rule(Stack.of(bridge), 'CourierBookingSweep', {
   schedule: Schedule.rate(Duration.minutes(5)),
   targets: [new LambdaFunction(bridge, { event: RuleTargetInput.fromObject({ sweep: true }) })],
 });
+
+// Photo → listing calls Amazon Nova on Bedrock, with web grounding (a system tool, US regions only) for live prices.
+// Nova 2 Lite runs through the US cross-region inference profile, so it may run in any of its US regions.
+backend.giftScout.resources.lambda.addToRolePolicy(new PolicyStatement({
+  actions: ['bedrock:InvokeModel'],
+  resources: [
+    'arn:aws:bedrock:us-*::foundation-model/amazon.nova-2-lite-v1:0',
+    `arn:aws:bedrock:us-*:${Stack.of(backend.giftScout.resources.lambda).account}:inference-profile/us.amazon.nova-2-lite-v1:0`,
+  ],
+}));
+// The web grounding system tool (its exact resource name isn't published per region, so any).
+backend.giftScout.resources.lambda.addToRolePolicy(new PolicyStatement({ actions: ['bedrock:InvokeTool'], resources: ['*'] }));

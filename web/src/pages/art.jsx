@@ -153,7 +153,7 @@ export function SceneCheck() {
       <g className="s-btn s-btn-ok">
         <rect x="246" y="170" width="140" height="40" rx="20" fill="var(--pine)" />
         <path d="M266 190 l6 6 l11 -12" fill="none" stroke="var(--card)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-        <text x="334" y="195" textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--card)">Looks right</text>
+        <text x="334" y="195" textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--card)">It matches</text>
       </g>
       <g className="s-btn">
         <rect x="246" y="218" width="140" height="40" rx="20" fill="var(--card)" stroke="var(--sindoor)" strokeWidth="2.5" />
@@ -169,15 +169,15 @@ export function SceneBack() {
       <g transform="translate(-70 0)"><Safe open /></g>
       {[0, 1, 2, 3].map((i) => <Coin key={i} x={130} y={174} cls="s-coin s-coin-back" />)}
       <Phone x={300} y={96} cls="s-phone-back">
-        <text x="331" y="128" textAnchor="middle" fontSize="11" fill="var(--ink-soft)">Refund</text>
+        <text x="331" y="128" textAnchor="middle" fontSize="11" fill="var(--ink-soft)">Paid back</text>
         <text className="s-plus" x="331" y="154" textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--pine)">+₹2,000</text>
-        <rect x="312" y="168" width="38" height="14" rx="7" fill="var(--pine)" opacity="0.15" />
-        <text x="331" y="179" textAnchor="middle" fontSize="9" fontWeight="700" fill="var(--pine)">UPI / card</text>
+        <rect x="307" y="168" width="48" height="14" rx="7" fill="var(--pine)" opacity="0.15" />
+        <text x="331" y="179" textAnchor="middle" fontSize="10" fontWeight="700" fill="var(--pine)">UPI / card</text>
       </Phone>
       <g className="s-cal">
         <rect x="292" y="230" width="78" height="44" rx="8" fill="var(--card)" stroke="var(--ink)" strokeWidth="2" />
         <rect x="292" y="230" width="78" height="12" rx="6" fill="var(--sindoor)" />
-        <text x="331" y="264" textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--ink)">5–7 days</text>
+        <text x="331" y="264" textAnchor="middle" fontSize="10" fontWeight="700" fill="var(--ink)">Bank: 5–7 days</text>
       </g>
     </svg>
   );
