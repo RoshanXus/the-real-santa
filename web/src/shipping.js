@@ -15,7 +15,7 @@ const RATES = { small: [59, 99], medium: [119, 189], large: [249, 399] };
 export const PICKUP_COURIERS = [
   { name: 'Delhivery', factor: 1, days: [[1, 2], [3, 5]] },
   { name: 'India Post', factor: 0.8, days: [[2, 3], [4, 7]] },
-  { name: 'Blue Dart', factor: 1.4, days: [[1, 1], [2, 3]] },
+  { name: 'Blue Dart', factor: 1.4, days: [[1, 1], [2, 3]], air: true }, // air express: no batteries
 ];
 export const SLOTS = ['10 am – 1 pm', '1 pm – 4 pm', '4 pm – 7 pm'];
 
@@ -73,29 +73,48 @@ export const parseShip = (json) => {
 
 // --- Swap protection. One request's whole handover as a phase, worked out from what each person has done and what
 // the courier has reported (the courier bridge writes its signed webhook events to the request), so both people see
-// the same state and nothing runs on a clock in the browser.
+// the same state.
 //   setup:          deposits (swaps), addresses, bookings and shipping payments still coming in. Either can cancel.
-//   pickup:         all booked and paid (the lock): the app books the courier through our backend, which collects.
-//   transit, door:  each parcel goes to its hub, the checkpoint: none moves on until all are collected. At the door
-//                   the receiver opens the box with the courier (open-box) and tells them; the courier reports it
-//                   delivered or refused. A code has no courier: its receiver says in the app whether it works.
+//                   Both pickups are booked for the same day, so the parcels travel together.
+//   pickup:         all booked and paid (the lock): our backend books the courier, which collects.
+//   transit, door:  the parcels travel; the courier reports each step. Couriers don't open boxes at the door, so the
+//                   receiver takes the parcel, opens it and has CHECK_MS to report a problem; after that it counts as
+//                   accepted. A code has no courier: its receiver says in the app whether it works.
 //   done:           every receiver accepted. Deposits refunded.
-//   pickup-failed:  the courier reported it couldn't collect a parcel (usually nobody home). The swap is called off and
-//                   the other parcel goes back from the hub. Nobody loses a deposit for this; the person whose parcel
-//                   wasn't collected loses only their shipping fee, which pays for the return.
-//   refused:        a parcel was refused at the door (wrong item): the one real cheat. Every parcel goes back; the
-//                   sender of the wrong item loses their deposit to the receiver. Both refused: a dispute, deposits held.
+//   pickup-failed:  the courier couldn't collect a parcel. The swap is called off: collected parcels go back. If the
+//                   other parcel had already reached the person who didn't hand theirs over, they keep it, and their
+//                   deposit (worth the gift they received) goes to its sender.
+//   refused:        a receiver reported a problem (wrong item, or a parcel turned away at the door). Every parcel goes
+//                   back; the sender of the wrong item pays for that from their deposit, and the rest goes to the
+//                   receiver. Both reporting problems: a dispute, deposits held.
 //   cancelled:      called off before pickup. Everything refunded.
 export const COURIER_STEPS = ['picked_up', 'at_hub', 'in_transit', 'out_for_delivery', 'at_door'];
 export const DOOR_STEPS = ['Picked up', 'At the hub', 'In transit', 'Out for delivery', 'At your door'];
-export const DEPOSIT_CAP = 2000;
-// Each person's deposit: the low end of their own gift's value, capped.
+// How long a receiver has to open a delivered parcel and report a problem. 48 hours in real use; 2 minutes in the
+// demo, so a whole swap can be watched.
+export const CHECK_MS = 2 * 60 * 1000;
+export const DEPOSIT_CAP = 10000;
+// Each person's deposit: the low end of the value of the gift they RECEIVE, capped. Couriers can't hold one parcel
+// until the other is collected, so if you get theirs and never send yours, your deposit is what makes them whole.
 export const depositFor = (value) => Math.min(DEPOSIT_CAP, Math.max(0, Math.round(value?.[0] ?? 0)));
+
+// What couriers won't carry, or carry only by road. Matched on the gift's title and category.
+const BLOCKED = /\b(perfumes?|deo|deodorants?|aerosols?|sprays?|lighters?|matchbox(es)?|fireworks?|firecrackers?|crackers|alcohol|wine|whisk(e)?y|beer|vodka|rum|gin|gas|cylinders?|acid|nail polish|paints?)\b/i;
+const BATTERY = /\b(smart ?watch|watch|phones?|laptops?|tablets?|headphones?|earbuds?|speakers?|controllers?|drones?|cameras?|headsets?|power ?banks?|batter(y|ies)|trimmers?|consoles?|kindle|e-?readers?)\b/i;
+const LIQUID = /\b(honey|oils?|ghee|sauces?|pickles?|shampoos?|lotions?|syrups?|jams?)\b/i;
+export function shippingRule(item) {
+  const text = `${item?.title ?? ''} ${item?.category ?? ''}`;
+  if (BLOCKED.test(text)) return { kind: 'blocked', note: "Couriers won't carry this (flammable, pressurised or alcohol), so it can't be posted." };
+  if (BATTERY.test(text) || item?.category === 'electronics') return { kind: 'battery', note: 'It has a battery, so it goes by road: air couriers are off.' };
+  if (LIQUID.test(text)) return { kind: 'liquid', note: 'Liquids go only if sealed and leak-proof: pack it in a sealed bag.' };
+  return null;
+}
+export const couriersFor = (item) => PICKUP_COURIERS.filter((c) => !(shippingRule(item)?.kind === 'battery' && c.air));
 
 const at = (iso) => (iso ? Date.parse(iso) : null);
 
 // legs: [{ from, to, kind }], each one gift going one way (from/to are 'owner' | 'asker').
-export function journey(a, legs) {
+export function journey(a, legs, now = Date.now()) {
   if (a.status === 'cancelled') return { phase: 'cancelled' };
   const swap = legs.length > 1;
   const digital = (l) => l.kind === 'digital';
@@ -111,25 +130,56 @@ export function journey(a, legs) {
   const pickupId = courier?.pickupId ?? null;
   const events = (l) => courier?.events?.[l.from] ?? [];
   const has = (l, s) => events(l).some((e) => e.s === s);
+  const when = (l, s) => events(l).find((e) => e.s === s)?.at ?? null;
   const physical = legs.filter((l) => !digital(l));
+  // A collected parcel on its way back to its sender (return to origin), tracked like the trip out.
+  const backOf = (l) => ({
+    from: l.from,
+    state: has(l, 'returned') ? 'returned' : has(l, 'returning') ? 'returning' : 'waiting',
+    returningAt: when(l, 'returning'),
+    returnedAt: when(l, 'returned'),
+    price: ship(l)?.price ?? 0, // the trip back costs what the trip out did: the same route, reversed
+  });
   const failed = physical.filter((l) => has(l, 'pickup_failed')).map((l) => l.from);
-  if (failed.length) return { phase: 'pickup-failed', swap, lockAt, failed };
-  // What each receiver told the courier at the door (or, for a code, the app).
-  const gotOf = (l) => (digital(l) ? a[`${l.to}Got`] ?? null : has(l, 'delivered') ? 'ok' : has(l, 'refused') ? 'problem' : null);
+  if (failed.length) {
+    const returns = physical.filter((l) => has(l, 'picked_up') && !has(l, 'delivered')).map(backOf);
+    // Theirs reached you, yours was never collected: you kept it.
+    const kept = physical.filter((l) => has(l, 'delivered') && failed.includes(l.to)).map((l) => l.to);
+    return { phase: 'pickup-failed', swap, lockAt, failed, returns, kept, returned: returns.every((r) => r.state === 'returned') };
+  }
+  const deliveredAt = (l) => when(l, 'delivered');
+  const checkBy = (l) => (deliveredAt(l) ? at(deliveredAt(l)) + CHECK_MS : null);
+  // What each receiver said. A code: they confirm it. A parcel: they check it after delivery; it counts as accepted
+  // once the check time has passed without a problem. A parcel turned away at the door is a problem too.
+  const gotOf = (l) => {
+    if (digital(l)) return a[`${l.to}Got`] ?? null;
+    if (has(l, 'refused') || a[`${l.to}Got`] === 'problem') return 'problem';
+    if (!has(l, 'delivered')) return null;
+    return a[`${l.to}Got`] === 'ok' || now >= checkBy(l) ? 'ok' : null;
+  };
   const refused = legs.filter((l) => gotOf(l) === 'problem').map((l) => l.from);
-  if (refused.length) return { phase: 'refused', swap, refused, dispute: refused.length > 1 };
+  if (refused.length) {
+    const returns = physical.filter((l) => has(l, 'picked_up')).map(backOf);
+    return { phase: 'refused', swap, refused, dispute: refused.length > 1, returns, returned: returns.every((r) => r.state === 'returned') };
+  }
   if (legs.every((l) => gotOf(l) === 'ok')) return { phase: 'done', swap };
   const stepOf = (l) => (digital(l) ? DOOR_STEPS.length - 1 : Math.max(-1, ...events(l).map((e) => COURIER_STEPS.indexOf(e.s))));
-  const timeOf = (l, i) => events(l).find((e) => e.s === COURIER_STEPS[i])?.at ?? null;
+  const timeOf = (l, i) => when(l, COURIER_STEPS[i]);
+  // Nobody home: the courier tries again (each attempt is reported).
+  const attemptsOf = (l) => events(l).filter((e) => e.s === 'attempt_failed').map((e) => e.at);
   if (physical.some((l) => stepOf(l) < 0)) return { phase: 'pickup', swap, lockAt, pickupId, gotOf, stepOf };
   const atDoor = legs.some((l) => stepOf(l) === DOOR_STEPS.length - 1 && !gotOf(l));
-  return { phase: atDoor ? 'door' : 'transit', swap, pickupId, stepOf, gotOf, timeOf };
+  return { phase: atDoor ? 'door' : 'transit', swap, pickupId, stepOf, gotOf, timeOf, deliveredAt, checkBy, attemptsOf };
 }
 
 // Who gets what back, for one side, once it's over. Amounts in rupees; positive means money to you.
+// kind says where the money goes: 'back' is refunded to the card or UPI account you paid with; 'them' comes from the
+// other person's deposit and is sent to your UPI ID; 'cost' is kept (it paid for something); 'charge' is taken from
+// your refund; 'hold' waits for a dispute.
 export function settle(a, legs, side, j) {
   const other = side === 'owner' ? 'asker' : 'owner';
-  const dep = (s) => parseShip(a[`${s}Deposit`])?.amount ?? 0;
+  // A deposit counts once it's paid (an order can be waiting on it before then).
+  const dep = (s) => { const d = parseShip(a[`${s}Deposit`]); return d?.paidAt ? d.amount ?? 0 : 0; };
   const shipping = (s) => {
     // Shipping this side paid: their own parcel's (sender pays) or the one sent to them (receiver pays).
     return legs.reduce((sum, l) => {
@@ -139,30 +189,65 @@ export function settle(a, legs, side, j) {
       return payer === s ? sum + (sh.price ?? 0) : sum;
     }, 0);
   };
+  // Extra the courier charged after re-weighing this side's parcel: always the sender's to pay.
+  const reweigh = (s) => (parseShip(a.courier)?.events?.[s] ?? []).filter((e) => e.s === 'reweighed').reduce((sum, e) => sum + (e.charge ?? 0), 0);
+  const returnCost = (j.returns ?? []).reduce((sum, r) => sum + r.price, 0);
   const lines = [];
   if (j.phase === 'done') {
-    if (j.swap) lines.push({ text: 'Your deposit, refunded', amount: dep(side) });
+    if (j.swap) lines.push({ text: 'Your deposit, refunded', amount: dep(side), kind: 'back' });
   } else if (j.phase === 'cancelled') {
-    if (dep(side)) lines.push({ text: 'Your deposit, refunded', amount: dep(side) });
-    if (shipping(side)) lines.push({ text: 'Your shipping, refunded', amount: shipping(side) });
+    if (dep(side)) lines.push({ text: 'Your deposit, refunded', amount: dep(side), kind: 'back' });
+    if (shipping(side)) lines.push({ text: 'Your shipping, refunded', amount: shipping(side), kind: 'back' });
   } else if (j.phase === 'pickup-failed') {
-    // Not cheating, just a missed pickup: deposits come back. The missed side's shipping pays for the return.
-    if (dep(side)) lines.push({ text: 'Your deposit, refunded', amount: dep(side) });
-    if (shipping(side)) {
-      lines.push(j.failed.includes(side)
-        ? { text: 'Your shipping, used to send their parcel back', amount: -shipping(side) }
-        : { text: 'Your shipping, refunded', amount: shipping(side) });
+    const kept = j.kept ?? [];
+    if (kept.includes(side)) {
+      // You got their gift and never handed yours over: your deposit pays them for it.
+      if (dep(side)) lines.push({ text: 'Your deposit, paid to them for the gift you kept', amount: -dep(side), kind: 'cost' });
+    } else if (kept.length) {
+      if (dep(side)) lines.push({ text: 'Your deposit, refunded', amount: dep(side), kind: 'back' });
+      if (dep(other)) lines.push({ text: 'Their deposit, paid to you for your gift they kept', amount: dep(other), kind: 'them' });
+    } else if (!j.failed.includes(side)) {
+      // Not cheating, just a missed pickup: deposits come back.
+      if (dep(side)) lines.push({ text: 'Your deposit, refunded', amount: dep(side), kind: 'back' });
+      if (shipping(side)) lines.push({ text: 'Your shipping, refunded', amount: shipping(side), kind: 'back' });
+    } else {
+      // Whoever's parcel wasn't collected pays to send the collected one back, out of the shipping they paid; the rest
+      // is refunded once that parcel is home. Only a shortfall comes from their deposit.
+      const cost = j.failed.length > 1 ? 0 : returnCost;
+      const paid = shipping(side);
+      const covered = Math.min(paid, cost);
+      const gap = cost - covered;
+      const rest = paid - covered;
+      if (dep(side)) lines.push({ text: gap ? `Your deposit, less ₹${gap.toLocaleString('en-IN')} toward the return` : 'Your deposit, refunded', amount: dep(side) - gap, kind: 'back' });
+      if (covered) lines.push({ text: 'Your shipping, used to send their parcel back', amount: -covered, kind: 'cost' });
+      if (rest) lines.push({ text: j.returned ? 'The rest of your shipping, refunded' : 'The rest of your shipping, refunded once it is back', amount: rest, kind: 'back' });
     }
   } else if (j.phase === 'refused') {
     if (j.dispute) {
-      lines.push({ text: 'Deposits held while the dispute is reviewed', amount: 0 });
-    } else if (j.refused.includes(side)) { // you sent the wrong item
-      if (dep(side)) lines.push({ text: 'Your deposit, paid to them', amount: -dep(side) });
+      lines.push({ text: 'Deposits held while the dispute is reviewed', amount: 0, kind: 'hold' });
+    } else if (j.refused.includes(side)) { // you sent something that didn't match
+      if (dep(side)) lines.push({ text: 'Your deposit: pays for the returns, the rest goes to them', amount: -dep(side), kind: 'cost' });
     } else {
-      if (dep(side)) lines.push({ text: 'Your deposit, refunded', amount: dep(side) });
-      if (dep(other)) lines.push({ text: 'Their deposit, paid to you', amount: dep(other) });
-      if (shipping(side)) lines.push({ text: 'Your shipping, refunded', amount: shipping(side) });
+      // The wrong item's sender pays for every return trip and your shipping, from their deposit; you get the rest.
+      if (dep(side)) lines.push({ text: 'Your deposit, refunded', amount: dep(side), kind: 'back' });
+      if (shipping(side)) lines.push({ text: 'Your shipping, refunded', amount: shipping(side), kind: 'back' });
+      const rest = dep(other) - returnCost - shipping(side);
+      if (rest > 0) lines.push({ text: 'Their deposit, after the returns and your shipping', amount: rest, kind: 'them' });
     }
   }
+  if (lines.length || j.phase === 'done') {
+    const extra = reweigh(side);
+    if (extra) lines.push({ text: 'Extra weight charge from the courier', amount: -extra, kind: 'charge' });
+  }
   return lines;
+}
+
+// The money side is final, so refunds can go out: everything is back home (or nothing moved), and no dispute is open.
+export const moneyFinal = (j) => j.phase === 'done' || j.phase === 'cancelled'
+  || (j.phase === 'pickup-failed' && j.returned) || (j.phase === 'refused' && j.returned && !j.dispute);
+
+// What one side is owed, split by where it goes: refund (to how they paid) and payout (to their UPI ID).
+export function owed(lines) {
+  const sum = (k) => lines.filter((l) => l.kind === k).reduce((t, l) => t + l.amount, 0);
+  return { refund: Math.max(0, sum('back') + sum('charge')), payout: sum('them') };
 }

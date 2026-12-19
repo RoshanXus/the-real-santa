@@ -2,23 +2,48 @@ import { randomUUID } from 'node:crypto';
 import { GetFunctionUrlConfigCommand, InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 // @ts-ignore -- plain JS shared with the app
 import { journey } from '../../../src/shipping.js';
-import { makePickupId, STATUSES, verify, type CourierEvent } from '../courier-shared';
-import { change, legsOf, now, parse, profileOf, subOf, sideOf, type Side } from './store';
+import { loadSecret, makePickupId, STATUSES, verify, type CourierEvent } from '../courier-shared';
+import { change, client, legsOf, now, parse, profileOf, subOf, sideOf, type Side } from './store';
+import { payBack, payCheck, payStart, pendingOrders } from './pay';
 import { askFor, removeAsk, updateSwap } from './swap';
 
 // Our server for requests and the courier. Ways in:
-// - AppSync mutations from the apps: askFor, updateSwap, removeAsk (swap.ts), and bookCourier: the apps can only read
-//   requests, so every change is checked here first.
+// - AppSync mutations from the apps: askFor, updateSwap, removeAsk (swap.ts), payStart and payCheck (pay.ts, Razorpay),
+//   bookCourier and demoReport: the apps can only read requests, so every change is checked here first.
 // - the webhook (this function's URL): the courier reports each parcel's progress, signed. Each report is written to
 //   the request through AppSync, so both people's apps update live. The answer tells the courier when to stop.
+// - a schedule, every 5 minutes: books any swap whose booking failed, checks payments made with the tab then closed,
+//   and sends refunds that are due (see sweep).
+// - a direct invoke by the developer (IAM only): removes a test request (see admin).
 const lambda = new LambdaClient({});
-const secret = process.env.COURIER_SECRET ?? '';
+const secret = await loadSecret();
 
-type Courier = { pickupId: string; bookedAt: string; events: Partial<Record<Side, { s: string; at: string; reason?: string }[]>> };
+type Courier = {
+  pickupId: string; bookedAt: string; returnOrderedAt?: string;
+  events: Partial<Record<Side, { s: string; at: string; reason?: string; charge?: number }[]>>;
+};
 
-// Over once the swap ends: cancelled, done, a missed pickup or a parcel refused at the door.
-const over = (a: any, c: Courier | null) => ['cancelled', 'done'].includes(a.status)
-  || Object.values(c?.events ?? {}).some((list) => list?.some((e) => e.s === 'pickup_failed' || e.s === 'refused'));
+// Over once the swap ends: cancelled, done, a missed pickup, or a problem reported by a receiver.
+const over = (a: any) => ['cancelled', 'done'].includes(a.status) || ['done', 'pickup-failed', 'refused'].includes(journey(a, legsOf(a)).phase);
+const calledOff = (a: any) => ['pickup-failed', 'refused'].includes(journey(a, legsOf(a)).phase);
+
+// A called-off swap: ask the courier to send every collected parcel that isn't home yet back to its sender (return to
+// origin). Once per swap; the courier's reports on the way back come to the webhook like the trip out.
+async function orderReturns(askId: string) {
+  const box: { send?: { pickupId: string; sides: Side[] } } = {};
+  await change(askId, (a) => {
+    box.send = undefined;
+    const c: Courier | null = parse(a.courier);
+    if (!c?.pickupId || c.returnOrderedAt || !calledOff(a)) return null;
+    const sides = ((journey(a, legsOf(a)) as any).returns ?? []).filter((r: any) => r.state === 'waiting').map((r: any) => r.from as Side);
+    if (!sides.length) return null;
+    box.send = { pickupId: c.pickupId, sides };
+    return { courier: JSON.stringify({ ...c, returnOrderedAt: now() }) };
+  });
+  if (box.send) {
+    await lambda.send(new InvokeCommand({ FunctionName: process.env.MOCK_FN, InvocationType: 'Event', Payload: Buffer.from(JSON.stringify({ returnTo: box.send })) }));
+  }
+}
 
 let callbackUrl: string | undefined;
 const callback = async () => {
@@ -31,7 +56,7 @@ const callback = async () => {
 export async function bookCourier(askId: string, sub: string | null) {
   const booked: { start?: { pickupId: string; shipments: unknown[] } } = {};
   const a = await change(askId, async (a) => {
-    if (!sideOf(a, sub)) throw new Error('That request is not yours.');
+    if (sub && !sideOf(a, sub)) throw new Error('That request is not yours.'); // no sub: the scheduled sweep
     if (parse(a.courier)?.pickupId) return null; // already booked
     const legs = legsOf(a);
     const parcels = legs.filter((l) => !l.digital);
@@ -62,6 +87,101 @@ export async function bookCourier(askId: string, sub: string | null) {
   return parse(a.courier)?.pickupId ?? null;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Book now, trying three times. If it still fails (say the courier is down), the sweep tries again later.
+async function bookSoon(askId: string, sub: string | null) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { return await bookCourier(askId, sub); } catch (e: any) {
+      if (attempt === 2) console.warn('Booking failed; the sweep will retry', askId, e?.message);
+      else await sleep(500 * (attempt + 1));
+    }
+  }
+  return null;
+}
+
+// Every 5 minutes: books any fully paid swap with no booking, finishes swaps whose check time passed without a
+// problem, and makes sure called-off swaps have their returns ordered.
+async function sweep() {
+  let booked = 0;
+  let nextToken: string | null | undefined = null;
+  do {
+    const res: any = await client.models.Ask.list({ filter: { or: ['accepted', 'given', 'done', 'cancelled'].map((s) => ({ status: { eq: s } })) } as any, limit: 1000, nextToken });
+    for (const a of res.data) {
+      const phase = journey(a, legsOf(a)).phase;
+      // Paid, then closed the tab before the app could check: ask Razorpay.
+      for (const field of pendingOrders(a)) await payCheck(a.id, field, null).then(async (r) => { if (r === 'paid') await settleUp(a.id, null); }).catch(() => {});
+      // Refunds due and not sent yet (say Razorpay was down when the swap ended).
+      if (!(parse(a.ownerRefund)?.at && parse(a.askerRefund)?.at)) await payBack(a.id).catch((err) => console.warn('Refund failed', a.id, err?.message));
+      // Nobody reported a problem in time: the swap is finished.
+      if (phase === 'done') {
+        await change(a.id, (b) => (b.status !== 'done' && journey(b, legsOf(b)).phase === 'done' ? { status: 'done' } : null)).catch(() => {});
+        continue;
+      }
+      // Called off: make sure the courier was asked to send the collected parcels back.
+      if (phase === 'pickup-failed' || phase === 'refused') { await orderReturns(a.id).catch(() => {}); continue; }
+      if (parse(a.courier)?.pickupId || phase !== 'pickup') continue;
+      if (await bookSoon(a.id, null)) booked++;
+    }
+    nextToken = res.nextToken;
+  } while (nextToken);
+  return { booked };
+}
+
+// The "Demo tools" buttons: what a driver would report. Checked like a real courier would: only your own parcel can
+// go uncollected, nobody-home only for a parcel out for delivery to you, and a refusal only at your door.
+// The courier then reports it to our webhook like any other step. There is no public way to call the courier.
+async function demoReport(askId: string, kind: string, reason: string | null | undefined, sub: string) {
+  const { data: a } = await client.models.Ask.get({ id: askId });
+  if (!a) throw new Error('No such request.');
+  const side = sideOf(a, sub);
+  if (!side) throw new Error('That request is not yours.');
+  const c: Courier | null = parse(a.courier);
+  if (!c?.pickupId) throw new Error('The courier has not been booked yet.');
+  if (over(a)) throw new Error('This swap is already over.');
+  const legs = legsOf(a);
+  const events = (s: Side) => c.events?.[s] ?? [];
+  let target: Side;
+  if (kind === 'not_collected') {
+    if (!legs.some((l) => l.from === side && !l.digital)) throw new Error('You have no parcel to be collected.');
+    if (events(side).some((e) => e.s === 'picked_up')) throw new Error('Your parcel has already been collected.');
+    target = side;
+  } else if (kind === 'not_home') {
+    // Nobody home when the courier came: a failed delivery attempt. The courier tries again.
+    const leg = legs.find((l) => l.to === side && !l.digital);
+    if (!leg) throw new Error('No parcel is coming to you.');
+    target = leg.from;
+    if (!events(target).some((e) => e.s === 'out_for_delivery') || events(target).some((e) => e.s === 'delivered')) throw new Error('That parcel is not out for delivery.');
+  } else if (kind === 'refused') {
+    const leg = legs.find((l) => l.to === side && !l.digital);
+    if (!leg) throw new Error('No parcel is coming to you.');
+    target = leg.from;
+    if (!events(target).some((e) => e.s === 'at_door') || events(target).some((e) => e.s === 'delivered')) throw new Error('That parcel is not at your door.');
+    if (!String(reason ?? '').trim()) throw new Error("Say what's wrong.");
+  } else {
+    throw new Error('Unknown report.');
+  }
+  const res = await lambda.send(new InvokeCommand({
+    FunctionName: process.env.MOCK_FN, Payload: Buffer.from(JSON.stringify({ driver: { pickupId: c.pickupId, side: target, kind, reason } })),
+  }));
+  const out = parse(Buffer.from(res.Payload ?? new Uint8Array()).toString()) ?? {};
+  if (!out.ok) throw new Error(out.error ?? 'The courier did not accept the report.');
+  return 'ok';
+}
+
+// Developer-only, for test data: read a request, or remove one and put its gifts back on the market. Needs IAM permission to
+// invoke this function directly; the apps can't reach it (AppSync calls always name a mutation).
+async function admin(event: any) {
+  if (event.admin === 'getAsk') return (await client.models.Ask.get({ id: event.askId })).data;
+  if (event.admin !== 'deleteAsk') return { error: 'Unknown admin action' };
+  const { data: a } = await client.models.Ask.get({ id: event.askId });
+  if (!a) return { deleted: false };
+  const released = [a.giftId, a.offerId].filter((id): id is string => Boolean(id));
+  for (const id of released) await client.models.Gift.update({ id, taken: false });
+  await client.models.Ask.delete({ id: a.id });
+  return { deleted: true, released };
+}
+
 // Each parcel's steps in order. A report for a step the parcel has already passed (a late or repeated delivery of
 // an older report) changes nothing.
 const RANK: Record<string, number> = Object.fromEntries([...STATUSES, 'delivered'].map((s, i) => [s, i]));
@@ -75,36 +195,72 @@ async function webhook(event: any) {
   try {
     await change(e.ref, (a) => {
       const c: Courier = parse(a.courier) ?? { pickupId: '', bookedAt: '', events: {} };
-      if (over(a, c)) { answer = { statusCode: 200, body: { stop: true } }; return null; }
       const list = c.events[e.side] ?? [];
       const has = (s: string) => list.some((x) => x.s === s);
+      const add = (extra: object = {}): Courier => ({ ...c, events: { ...c.events, [e.side]: [...list, { s: e.status, at: e.at, ...extra }] } });
+      const ok = (stop: boolean) => { answer = { statusCode: 200, body: { stop } }; };
+      // A collected parcel on its way back after the swap was called off. Recorded even though the swap is over.
+      if (e.status === 'returning' || e.status === 'returned') {
+        if (!calledOff(a) || !has('picked_up') || has(e.status)) { ok(true); return null; }
+        ok(e.status === 'returned');
+        return { courier: JSON.stringify(add()) };
+      }
+      if (over(a)) { ok(true); return null; }
+      // The courier re-weighed the parcel and charged extra: the sender pays it when the swap settles.
+      if (e.status === 'reweighed') {
+        const charge = Math.round(Number(e.charge));
+        if (has('reweighed') || !(charge > 0)) { ok(false); return null; }
+        ok(false);
+        return { courier: JSON.stringify(add({ charge })) };
+      }
+      // Nobody home: a failed delivery attempt. The courier tries again; it isn't the end of anything.
+      if (e.status === 'attempt_failed') {
+        if (!has('out_for_delivery') || has('delivered') || list.some((x) => x.s === e.status && x.at === e.at)) { ok(false); return null; }
+        ok(false);
+        return { courier: JSON.stringify(add()) };
+      }
       const reached = Math.max(-1, ...list.map((x) => RANK[x.s] ?? -1));
       if (e.status === 'pickup_failed' && has('picked_up')) { answer = { statusCode: 409, body: { error: 'Already collected' } }; return null; }
       if (e.status === 'refused' && (!has('at_door') || has('delivered'))) { answer = { statusCode: 409, body: { error: 'Not at the door' } }; return null; }
-      if (has(e.status) || (e.status in RANK && RANK[e.status] <= reached)) { answer = { statusCode: 200, body: { stop: false } }; return null; }
-      const events = { ...c.events, [e.side]: [...list, { s: e.status, at: e.at, ...(e.reason ? { reason: e.reason } : {}) }] };
-      const next: Courier = { ...c, events };
-      const to: Side = e.side === 'owner' ? 'asker' : 'owner';
-      const fields: Record<string, unknown> = { courier: JSON.stringify(next) };
-      if (e.status === 'delivered') fields[`${to}Got`] = 'ok';
+      if (has(e.status) || (e.status in RANK && RANK[e.status] <= reached)) { ok(false); return null; }
+      const fields: Record<string, unknown> = { courier: JSON.stringify(add(e.reason ? { reason: e.reason } : {})) };
+      // Delivered: the receiver now opens it and has the check time to report a problem (see journey in shipping.js).
+      // Turned away at the door, unopened: a problem, and the parcel goes back.
       if (e.status === 'refused') {
+        const to: Side = e.side === 'owner' ? 'asker' : 'owner';
         fields[`${to}Got`] = 'problem';
         fields[`${to}Issue`] = e.reason ?? 'Refused at the door';
       }
       const after = { ...a, ...fields };
       if (journey(after, legsOf(a)).phase === 'done') fields.status = 'done';
-      answer = { statusCode: 200, body: { stop: over({ ...after, ...fields }, next) } };
+      ok(over({ ...after, ...fields }));
       return fields;
     });
   } catch (err: any) {
     if (err?.message === 'No such request.') return reply(200, { stop: true });
     return reply(500, { error: err?.message ?? 'Failed' });
   }
+  // A missed pickup or a refusal calls the swap off: send the collected parcels back.
+  if (e.status === 'pickup_failed' || e.status === 'refused') await orderReturns(e.ref).catch((err) => console.warn('Return not ordered', e.ref, err?.message));
+  // Finished, or every parcel is back home: refunds go out.
+  await payBack(e.ref).catch((err) => console.warn('Refund failed', e.ref, err?.message));
   return reply(answer.statusCode, answer.body);
+}
+
+// After a change: the last payment books the courier straight away (even if both apps are closed), a problem sends
+// both parcels back, and a finished or cancelled swap gets its refunds.
+async function settleUp(askId: string, sub: string | null) {
+  const { data: a } = await client.models.Ask.get({ id: askId });
+  if (!a) return;
+  if (journey(a, legsOf(a)).phase === 'pickup' && !parse(a.courier)?.pickupId) await bookSoon(a.id, sub);
+  if (calledOff(a)) await orderReturns(a.id).catch((err) => console.warn('Return not ordered', a.id, err?.message));
+  await payBack(a.id).catch((err) => console.warn('Refund failed', a.id, err?.message));
 }
 
 export const handler = async (event: any) => {
   if (event?.requestContext?.http) return webhook(event);
+  if (event?.sweep === true) return sweep();
+  if (event?.admin) return admin(event);
   const sub: string | null = event?.identity?.sub ?? event?.identity?.claims?.sub ?? null;
   if (!sub) throw new Error('Log in first.');
   const args = event?.arguments ?? {};
@@ -112,10 +268,16 @@ export const handler = async (event: any) => {
     case 'askFor': return askFor(args.giftId, args.note, sub);
     case 'updateSwap': {
       const a = await updateSwap(args.askId, args.fields, sub);
-      // The last payment books the courier straight away, even if both apps are closed.
-      if (a && journey(a, legsOf(a)).phase === 'pickup' && !parse(a.courier)?.pickupId) await bookCourier(a.id, sub).catch(() => {});
+      if (a) await settleUp(a.id, sub);
       return 'ok';
     }
+    case 'payStart': return payStart(args.askId, args.field, sub);
+    case 'payCheck': {
+      const paid = await payCheck(args.askId, args.field, sub);
+      if (paid === 'paid') await settleUp(args.askId, sub);
+      return paid;
+    }
+    case 'demoReport': return demoReport(args.askId, args.kind, args.reason, sub);
     case 'removeAsk': return removeAsk(args.askId, sub);
     default: return bookCourier(args.askId, sub);
   }

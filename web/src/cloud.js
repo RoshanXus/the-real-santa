@@ -221,11 +221,11 @@ export const saveAddress = (id, { address, pin }) => must(db.UserState.update({ 
 // and books it; the courier then reports progress to the bridge's webhook, and the request updates live.
 export const bookCourier = (askId) => must(api.mutations.bookCourier({ askId }));
 
-// The stand-in courier's driver app, for the demo: what a driver would report from the doorstep.
-export const courierDriverUrl = outputs?.custom?.courierDriverUrl ?? null;
-export async function driverReport(pickupId, side, kind, reason) {
-  const res = await fetch(courierDriverUrl, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pickupId, side, kind, reason }),
-  });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Courier said ${res.status}`);
-}
+// Demo tools: what the courier's driver would report (your parcel not collected, or a parcel refused at your door).
+// The server checks it's yours to report, then the stand-in courier reports it to our webhook like any other step.
+export const demoReport = (askId, kind, reason) => must(api.mutations.demoReport({ askId, kind, reason: reason ?? null }));
+
+// Paying through Razorpay: the server makes the order (it works out the amount) and later asks Razorpay whether it was
+// paid. field is ownerDeposit, askerDeposit, ownerShip or askerShip.
+export const payStart = (askId, field) => must(api.mutations.payStart({ askId, field }));
+export const payCheck = (askId, field) => must(api.mutations.payCheck({ askId, field }));

@@ -49,11 +49,18 @@ export async function profileOf(sub: string | null) {
 const FIELDS = `id giftId giftTitle giftOwner ownerName asker askerName askerCity note status offerId offerTitle giftKind offerKind
   askerAddress ownerAddress ownerProof ownerCourier ownerTracking ownerCode ownerSentAt askerProof askerCourier askerTracking
   askerCode askerSentAt askerGot askerIssue ownerGot ownerIssue ownerShip askerShip askerPin ownerPin askerDeposit ownerDeposit
-  courier rev parties createdAt updatedAt`;
+  ownerRefund askerRefund ownerPayout askerPayout courier rev parties createdAt updatedAt`;
 // Every field comes back: the apps' live updates carry exactly what the write selects, so nothing may be left out.
 const UPDATE = `mutation SaveAsk($input: UpdateAskInput!, $condition: ModelAskConditionInput) {
   updateAsk(input: $input, condition: $condition) { ${FIELDS} }
 }`;
+
+// One request. A failed read says why (say, AppSync briefly unreachable) instead of looking like a missing request.
+export async function getAsk(id: string) {
+  const { data, errors } = await client.models.Ask.get({ id });
+  if (errors?.length) throw new Error(errors[0].message);
+  return data as any;
+}
 
 class Conflict extends Error {}
 

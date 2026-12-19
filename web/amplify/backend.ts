@@ -1,7 +1,10 @@
-import { randomBytes } from 'node:crypto';
+import { Duration, Stack } from 'aws-cdk-lib';
 import { defineBackend } from '@aws-amplify/backend';
+import { Rule, RuleTargetInput, Schedule } from 'aws-cdk-lib/aws-events';
+import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
-import { FunctionUrlAuthType, HttpMethod } from 'aws-cdk-lib/aws-lambda';
+import { FunctionUrlAuthType } from 'aws-cdk-lib/aws-lambda';
+import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import { auth } from './auth/resource';
 import { data } from './data/resource';
 import { storage } from './storage/resource';
@@ -12,22 +15,31 @@ import { courierMock } from './functions/courier-mock/resource';
 // S3 for gift photos, and two Lambda functions for the courier: our bridge, and a stand-in courier company.
 const backend = defineBackend({ auth, data, storage, courierBridge, courierMock });
 
-// The courier and our bridge sign every message with a shared secret. A fresh one each deploy, never in the repo.
-const secret = randomBytes(24).toString('hex');
-backend.courierBridge.addEnvironment('COURIER_SECRET', secret);
-backend.courierMock.addEnvironment('COURIER_SECRET', secret);
-
 const bridge = backend.courierBridge.resources.lambda;
 const mock = backend.courierMock.resources.lambda;
+
+// The courier and our bridge sign every message with a shared secret. Secrets Manager generates it once and keeps it
+// across deploys (so parcels in transit during a deploy keep reporting); nobody sees it, and it's never in the repo.
+// It lives with the courier's function, the stack the bridge already depends on.
+const secret = new Secret(Stack.of(mock), 'CourierSecret', {
+  description: 'Signs messages between the courier and the courier bridge',
+  generateSecretString: { passwordLength: 48, excludePunctuation: true },
+});
+for (const [fn, lambda] of [[backend.courierBridge, bridge], [backend.courierMock, mock]] as const) {
+  fn.addEnvironment('COURIER_SECRET_ARN', secret.secretArn);
+  secret.grantRead(lambda);
+}
+
 // The bridge's URL is the webhook the courier reports to (signed, so it can be public).
 bridge.addFunctionUrl({ authType: FunctionUrlAuthType.NONE });
 bridge.addToRolePolicy(new PolicyStatement({ actions: ['lambda:GetFunctionUrlConfig'], resources: ['*'] })); // to tell the courier where to report
-// The bridge books by invoking the courier.
+// The bridge books by invoking the courier, and passes on the demo's driver reports (the courier has no public URL).
 backend.courierBridge.addEnvironment('MOCK_FN', mock.functionName);
 mock.grantInvoke(bridge);
-// The courier's URL is the driver's app (a missed pickup, a parcel refused at the door). The web app calls it in the demo.
-const driverApp = mock.addFunctionUrl({
-  authType: FunctionUrlAuthType.NONE,
-  cors: { allowedOrigins: ['*'], allowedMethods: [HttpMethod.POST], allowedHeaders: ['content-type'] },
+
+// Every 5 minutes the bridge books any swap whose payments are in but whose booking didn't go through, so a failed
+// booking is retried even when both people have closed the app.
+new Rule(Stack.of(bridge), 'CourierBookingSweep', {
+  schedule: Schedule.rate(Duration.minutes(5)),
+  targets: [new LambdaFunction(bridge, { event: RuleTargetInput.fromObject({ sweep: true }) })],
 });
-backend.addOutput({ custom: { courierDriverUrl: driverApp.url } });

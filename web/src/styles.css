@@ -810,3 +810,80 @@ select:disabled { opacity: 0.5; cursor: not-allowed; }
 .demo-tools { margin-top: 6px; font-size: 14px; }
 .demo-tools summary { cursor: pointer; color: var(--ink-soft); width: max-content; }
 .demo-tools[open] summary { margin-bottom: 6px; }
+
+/* Who gets what back when a handover ends: label left, amount right. */
+.money { list-style: none; margin: 10px 0 0; padding: 0; max-width: 440px; display: grid; gap: 4px; }
+.money li { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; }
+.money b { font-variant-numeric: tabular-nums; color: var(--pine); white-space: nowrap; }
+.money b.neg { color: var(--sindoor); }
+
+/* ---------- How your money works (MoneyGuide.jsx) ---------- */
+.money-guide { margin: auto; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 22px 24px; color: var(--ink); box-shadow: var(--lift); display: grid; gap: 12px; overflow: auto; }
+.money-guide::backdrop { background: rgba(30, 42, 34, 0.45); }
+.money-guide[open] { animation: toast-in 0.25s ease-out; }
+.mg-head { display: flex; justify-content: space-between; align-items: center; }
+.mg-head h3 { margin: 0; }
+.mg-dots { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; justify-content: center; }
+.mg-dots button { width: 10px; height: 10px; padding: 0; border-radius: 50%; border: 0; background: var(--kraft); cursor: pointer; transition: transform 0.18s, background 0.18s; }
+.mg-dots button[aria-current='true'] { background: var(--pine); transform: scale(1.3); }
+.mg-step { display: grid; gap: 8px; text-align: center; animation: label-in 0.25s ease-out; }
+.mg-step h4 { margin: 4px 0 0; font-family: var(--display); font-size: 20px; }
+.mg-step p { margin: 0; color: var(--ink-soft); }
+.mg-pic { height: 150px; display: grid; place-items: center; background: var(--paper); border-radius: var(--r-md); }
+.mg-pic svg, .mg-pic img { height: 130px; width: auto; max-width: 100%; object-fit: contain; }
+.mg-cases { text-align: left; }
+.mg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mg-chip { height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font: inherit; font-size: 14px; cursor: pointer; transition: background 0.18s; }
+.mg-chip:hover { background: var(--kraft); }
+.mg-chip[aria-checked='true'] { background: var(--pine); border-color: var(--pine); color: var(--card); }
+.mg-say { font-weight: 500; color: var(--ink) !important; }
+.mg-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mg-side { background: var(--paper); border-radius: var(--r-sm); padding: 10px 12px; }
+.mg-side h5 { margin: 0; font-size: 14px; }
+.mg-side .money { margin-top: 6px; }
+.mg-side .money li { font-size: 13px; }
+.mg-side .money small { display: block; color: var(--ink-soft); font-size: 11px; }
+.mg-total { margin: 6px 0 0 !important; font-size: 13px; border-top: 1px solid var(--line); padding-top: 6px; }
+.mg-nav { display: flex; justify-content: space-between; gap: 8px; }
+.upi-form { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.upi-form .field { flex: 1 1 240px; }
+.mg-coins { animation: mg-coins 1.6s ease-in-out infinite; }
+@keyframes mg-coins { from { transform: translateX(-6px); opacity: 0.4; } 50% { opacity: 1; } to { transform: translateX(26px); opacity: 0; } }
+.mg-dial { transform-origin: 110px 60px; animation: mg-dial 3s ease-in-out infinite alternate; }
+@keyframes mg-dial { to { transform: rotate(120deg); } }
+.mg-truck { animation: mg-truck 2.4s ease-in-out infinite alternate; }
+@keyframes mg-truck { from { transform: translateX(-10px); } to { transform: translateX(14px); } }
+@media (max-width: 560px) {
+  .money-guide { padding: 16px; gap: 10px; }
+  .mg-pic { height: 110px; } .mg-pic svg, .mg-pic img { height: 96px; }
+  .mg-step h4 { font-size: 18px; }
+  .mg-cases .meta, .mg-say { font-size: 13px; }
+  .mg-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+  .mg-chip { flex: none; height: 30px; padding: 0 10px; font-size: 13px; }
+  .mg-side .money small { display: none; }
+  .mg-side { padding: 8px; }
+  .mg-side .money li { font-size: 12px; gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) { .mg-coins, .mg-dial, .mg-truck, .mg-step, .money-guide[open] { animation: none; } }
+
+/* ---------- Demo payment gateway checkout (MockCheckout.jsx) ---------- */
+.checkout { margin: auto; width: min(380px, calc(100vw - 24px)); padding: 0; overflow: hidden; color: var(--ink); box-shadow: var(--lift); }
+.checkout::backdrop { background: rgba(30, 42, 34, 0.5); }
+.checkout[open] { animation: toast-in 0.25s ease-out; }
+.co-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 18px; background: var(--pine); color: var(--card); }
+.co-head div { display: grid; }
+.co-head span { font-size: 13px; opacity: 0.8; }
+.co-head .icon-btn { color: var(--card); }
+.co-amount { margin: 16px 18px 4px; font-family: var(--display); font-size: 34px; font-variant-numeric: tabular-nums; }
+.co-methods { display: grid; gap: 8px; margin: 8px 18px; }
+.co-method { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.co-method span { display: grid; }
+.co-method small { color: var(--ink-soft); font-size: 12px; }
+.co-method[aria-checked='true'] { border-color: var(--pine); background: var(--paper); box-shadow: inset 0 0 0 1px var(--pine); }
+.co-pay { display: block; width: calc(100% - 36px); margin: 12px 18px 0; }
+.co-state { display: flex; align-items: center; gap: 10px; margin: 18px; font-weight: 500; }
+.co-state.ok { color: var(--pine); }
+.co-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--kraft); border-top-color: var(--pine); animation: co-spin 0.8s linear infinite; }
+@keyframes co-spin { to { transform: rotate(360deg); } }
+.co-foot { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; padding: 10px 18px; background: var(--paper); font-size: 12px; color: var(--ink-soft); }
+@media (prefers-reduced-motion: reduce) { .checkout[open] { animation: none; } }

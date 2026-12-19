@@ -86,10 +86,16 @@ const schema = a.schema({
       // Where each side's parcel goes, as a PIN code only (the full address stays in the receiver's private profile).
       askerPin: a.string(),
       ownerPin: a.string(),
-      // Swap deposits, as JSON { amount, paidAt }: refunded when both confirm, forfeited by whoever won't hand over
-      // or sends the wrong item. Demo payments: no real money moves.
+      // Swap deposits, as JSON { amount, orderId, paidAt, paymentId }: refunded when the swap ends, forfeited by whoever
+      // won't hand over or sends the wrong item. Paid through Razorpay (test mode), or demo payments without keys.
       askerDeposit: a.string(),
       ownerDeposit: a.string(),
+      // Once it's settled: what was refunded to how each person paid, as JSON { amount, sent, via, at }, and money owed
+      // from the other person's deposit with the UPI ID to send it to, as JSON { amount, upi, at }.
+      ownerRefund: a.string(),
+      askerRefund: a.string(),
+      ownerPayout: a.string(),
+      askerPayout: a.string(),
       // The courier's booking and every status it has reported, as JSON
       // { pickupId, bookedAt, events: { owner: [{ s, at, reason }], asker: [...] } }. Written only by the courier
       // bridge function, from the courier's signed webhook: the apps just show it.
@@ -122,6 +128,32 @@ const schema = a.schema({
   removeAsk: a
     .mutation()
     .arguments({ askId: a.id().required() })
+    .returns(a.string())
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(courierBridge)),
+
+  // Pay for a deposit or a pickup: field is ownerDeposit, askerDeposit, ownerShip or askerShip. Returns JSON with what
+  // Razorpay's checkout needs (the amount is worked out here), or { paid: true } for a demo payment.
+  payStart: a
+    .mutation()
+    .arguments({ askId: a.id().required(), field: a.string().required() })
+    .returns(a.string())
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(courierBridge)),
+
+  // Was it paid? The server asks Razorpay; the app's word is never taken. Returns 'paid', 'pending' or 'unpaid'.
+  payCheck: a
+    .mutation()
+    .arguments({ askId: a.id().required(), field: a.string().required() })
+    .returns(a.string())
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(courierBridge)),
+
+  // Demo only: what the courier's driver would report (your parcel not collected, or a parcel refused at your door).
+  // Checked on the server, then passed to the stand-in courier, which reports it to the webhook.
+  demoReport: a
+    .mutation()
+    .arguments({ askId: a.id().required(), kind: a.string().required(), reason: a.string() })
     .returns(a.string())
     .authorization((allow) => [allow.authenticated()])
     .handler(a.handler.function(courierBridge)),

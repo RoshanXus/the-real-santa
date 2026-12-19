@@ -7,12 +7,15 @@ import { CATEGORIES, CONDITIONS, DIGITAL_CATEGORIES, items as sampleItems, users
 import { communityActivity, findSwaps, wants as wantsItem } from './match';
 import { edgeFill, shrink } from './image';
 import {
-  depositFor, DOOR_STEPS, journey, parseShip, payerOf, PICKUP_COURIERS, pickupDays, quote, settle, SIZES, SLOTS, trackingId,
+  CHECK_MS, couriersFor, depositFor, DOOR_STEPS, journey, moneyFinal, owed, parseShip, payerOf, pickupDays, quote, settle, shippingRule, SIZES, SLOTS, trackingId,
 } from './shipping';
+import { Closed, pay } from './pay';
+import MoneyGuide, { openGuide } from './MoneyGuide';
+import MockCheckout from './MockCheckout';
 import Snow from './Snow';
 import Santa from './Santa';
 import {
-  addGift, auth, authError, bookCourier, cloud, deleteAsk, driverReport, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, saveState, sendAsk, setTaken,
+  addGift, auth, authError, bookCourier, cloud, deleteAsk, demoReport, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, saveState, sendAsk, setTaken,
   updateAsk, saveAddress, watchAsks,
 } from './cloud';
 import { gsap, reducedMotion, richMotion, ScrollTrigger, scrollToEl, useGSAP, useLenis } from './motion';
@@ -341,11 +344,15 @@ export default function App() {
       // The courier's reports (through our webhook).
       const courierEvents = (o, side) => json(o, 'courier')?.events?.[side] ?? [];
       const reported = (side, st) => courierEvents(a, side).some((e) => e.s === st) && !courierEvents(was, side).some((e) => e.s === st);
-      if (receive && reported(receive.from, 'at_door')) text = `The courier is at your door with the ${receive.title}. Open it with them.`;
+      if (receive && reported(receive.from, 'at_door')) text = `The courier is at your door with the ${receive.title}.`;
+      if (receive && reported(receive.from, 'attempt_failed')) text = `Nobody was home for the ${receive.title}. The courier will try again.`;
+      if (receive && reported(receive.from, 'delivered')) text = `The ${receive.title} was delivered. Open it and check it against the listing.`;
       if (receive && reported(receive.from, 'pickup_failed')) text = `The courier couldn't collect ${them}'s ${receive.title}. The swap is called off and your deposit is refunded.`;
       if (send && reported(send.from, 'pickup_failed')) text = `The courier couldn't collect your ${send.title}. The swap is called off.`;
+      if (send && reported(send.from, 'returned')) text = `Your ${send.title} is back with you. Everything you paid is refunded.`;
+      if (receive && reported(receive.from, 'returned')) text = `${them}'s ${receive.title} is back with them, so the swap is settled.`;
       if (fresh(`${other}Got`) && send) {
-        text = a[`${other}Got`] === 'ok' ? `${them} accepted the ${send.title}.` : `${them} refused the ${send.title} at the door.`;
+        text = a[`${other}Got`] === 'ok' ? `${them} accepted the ${send.title}.` : `${them} reported a problem with the ${send.title}. Both parcels go back.`;
       }
       if (text) say(text);
     }
@@ -377,8 +384,12 @@ export default function App() {
     askerName: account?.name ?? null, askerCity: account?.city ?? null, note, giftKind: item.kind ?? 'physical',
   }).catch((e) => setSyncError(`Your request didn't send: ${e.message}`));
   const answer = (a, fields, text) => updateAsk(a.id, fields)
-    .then(() => { setSyncError(''); if (text) say(text); }) // a retry that works clears the last failure
-    .catch((e) => setSyncError(`That didn't go through: ${e.message}`));
+    .then(() => { setSyncError(''); if (text) say(text); return true; }) // a retry that works clears the last failure
+    .catch((e) => { setSyncError(`That didn't go through: ${e.message}`); return false; });
+  // Pay through the payment gateway's checkout; the server confirms it with the gateway before anything moves on.
+  const payFor = (a, field, text) => pay(a.id, field, { name: account?.name, email: user?.signInDetails?.loginId ?? who.email })
+    .then((r) => { setSyncError(''); say(r === 'paid' ? text : 'Payment received. It is being confirmed: this updates by itself.'); })
+    .catch((e) => { if (e instanceof Closed) say(e.message); else setSyncError(`Payment didn't go through: ${e.message}`); });
   const savePlace = (p) => { setPlace(p); return saveAddress(stateId, p).catch((e) => setSyncError(`Address not saved: ${e.message}`)); };
   const dropAsk = (a) => deleteAsk(a.id).catch((e) => setSyncError(`Couldn't remove that request: ${e.message}`));
   const myAsks = new Map(asks.filter((a) => a.asker === me).map((a) => [a.giftId, a]));
@@ -558,7 +569,7 @@ export default function App() {
             email={user?.signInDetails?.loginId ?? who.email} onLogOut={cloud ? logOut : null}
             stats={{ listed: mine.length, swaps: shownSwaps.length, received: received.length }}>
             <>
-              {asks.length > 0 && <AskLists asks={asks} me={me} myCity={account?.city} place={place} savePlace={savePlace} mine={mine} itemById={itemById} community={community} answer={answer} drop={dropAsk} />}
+              {asks.length > 0 && <AskLists asks={asks} me={me} myCity={account?.city} place={place} savePlace={savePlace} mine={mine} itemById={itemById} community={community} answer={answer} pay={payFor} drop={dropAsk} />}
               {shownSwaps.length > 0 && <SwapList swaps={shownSwaps} deal={{ propose, advance, withdraw }} />}
             </>
             {requestRows.length > 0 && (
@@ -579,8 +590,11 @@ export default function App() {
         <div className="wrap footer-inner">
           <span className="logo">The Real Santa</span>
           <span>Gifts from real accounts show first. The ten sample people are demo data.</span>
+          <button type="button" className="link-btn" onClick={openGuide}>How your money works</button>
         </div>
       </footer>
+      <MoneyGuide />
+      <MockCheckout />
     </>
   );
 }
@@ -897,7 +911,7 @@ function Seen({ r, owner }) {
 
 // Requests between you and other real users. Theirs for your gifts: you open their gifts and ask for one in return,
 // give yours free, or say no. Yours for their gifts: you see their answer and accept or decline a swap they offer.
-function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, community, answer, drop }) {
+function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, community, answer, pay, drop }) {
   const [picking, setPicking] = useState(null); // the request you're choosing a swap for
   const newest = (a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '');
   const incoming = asks.filter((a) => a.giftOwner === me).sort(newest);
@@ -958,7 +972,7 @@ function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, communit
           {a.note && <p className="request-note"><span>{mineSide ? `${firstName(a.askerName)} wrote` : 'You wrote'}</span> “{a.note}”</p>}
           <div key={a.status} className="request-next">{mineSide ? incomingNext(a) : outgoingNext(a)}</div>
           {['accepted', 'given', 'done', 'cancelled'].includes(a.status) && (
-            <Handover a={a} me={me} myCity={myCity} place={place} savePlace={savePlace} itemOf={(id) => itemById[id] ?? mine.find((i) => i.id === id)} answer={answer} />
+            <Handover a={a} me={me} myCity={myCity} place={place} savePlace={savePlace} itemOf={(id) => itemById[id] ?? mine.find((i) => i.id === id)} answer={answer} pay={pay} />
           )}
         </div>
         {closable && (
@@ -1070,10 +1084,13 @@ function useSigned(path) {
 
 const dayLabel = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 const rs = (n) => `₹${Math.abs(n).toLocaleString('en-IN')}`;
+const clock = (ms) => new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+// The receiver's check time, said plainly: 48 hours for real; minutes in the demo.
+const checkTime = CHECK_MS >= 3600000 ? `${Math.round(CHECK_MS / 3600000)} hours` : `${Math.round(CHECK_MS / 60000)} minutes in this demo (48 hours for real)`;
 
 // One agreed request's handover, from your side. Driven by journey(): set up (deposits, addresses, bookings),
 // then the lock, pickup with the hub hold, travel, open-box at the door, and the outcome with who gets what back.
-function Handover({ a, me, myCity, place, savePlace, itemOf, answer }) {
+function Handover({ a, me, myCity, place, savePlace, itemOf, answer, pay }) {
   const parts = legs(a, me);
   const withKind = (l) => l && (l.kind ? l : { ...l, kind: itemOf(l.id)?.kind ?? 'physical' });
   const all = parts.all.map(withKind);
@@ -1103,16 +1120,16 @@ function Handover({ a, me, myCity, place, savePlace, itemOf, answer }) {
       <HandoverHead a={a} j={j} them={them} mySide={mySide} other={other} all={all} answer={answer} />
       {j.phase === 'setup' && (
         <>
-          {j.swap && <DepositStep a={a} side={mySide} other={other} them={them} gift={itemOf(send.id)} answer={answer} />}
+          {j.swap && <DepositStep a={a} side={mySide} other={other} them={them} gift={itemOf(receive.id)} getting={receive} pay={pay} />}
           {receive && !isDigitalLeg(receive) && (
             <AddressStep a={a} side={mySide} them={them} place={place} savePlace={savePlace} answer={answer} purpose="deliver" />
           )}
-          {receive && <IncomingStep a={a} leg={receive} them={them} answer={answer} />}
+          {receive && <IncomingStep a={a} leg={receive} them={them} pay={pay} />}
           {send && (
-            <SendStep a={a} leg={send} them={them} item={itemOf(send.id)} answer={answer} free={parts.free}
+            <SendStep a={a} leg={send} them={them} item={itemOf(send.id)} answer={answer} pay={pay} free={parts.free}
               place={place} savePlace={savePlace} from={{ city: city[send.from], pin: place.pin }} to={{ city: city[send.to], pin: a[`${send.to}Pin`] }} />
           )}
-          <p className="demo-note left">Nothing is picked up until {j.swap ? 'you have both paid your deposits and booked and paid your pickups' : 'the pickup is booked and paid'}. Until then either of you can cancel and get everything back.</p>
+          <p className="demo-note left">Nothing is picked up until {j.swap ? 'you have both paid your deposits and booked and paid your pickups' : 'the pickup is booked and paid'}. Until then either of you can cancel and get everything back. Refunds take 5–7 working days to reach you. <button type="button" className="link-btn" onClick={openGuide}>How your money works</button></p>
         </>
       )}
       {j.phase === 'pickup' && (
@@ -1120,13 +1137,16 @@ function Handover({ a, me, myCity, place, savePlace, itemOf, answer }) {
       )}
       {(j.phase === 'transit' || j.phase === 'door') && (
         <>
-          {j.swap && <p className="meta">Checkpoint passed: both parcels reached their hubs, so both are on their way.</p>}
+          {j.swap && <p className="meta">Both parcels were collected on the same day, so they travel together.</p>}
           <Journey j={j} legs={all} a={a} mySide={mySide} />
-          {receive && <DoorStep a={a} j={j} leg={receive} them={them} item={itemOf(receive.id)} answer={answer} all={all} />}
+          {receive && <DoorStep a={a} j={j} leg={receive} them={them} item={itemOf(receive.id)} answer={answer} />}
           {send && j.gotOf(send) === 'ok' && j.phase !== 'done' && done(`${them} accepted your ${send.title}.`)}
+          {send && !isDigitalLeg(send) && j.deliveredAt(send) && !j.gotOf(send) && (
+            <p className="meta">Delivered to {them}. They can report a problem until {clock(j.checkBy(send))}; after that it counts as accepted.</p>
+          )}
         </>
       )}
-      {(over || j.phase === 'cancelled') && <Outcome a={a} j={j} all={all} mySide={mySide} other={other} them={them} send={send} receive={receive} />}
+      {(over || j.phase === 'cancelled') && <Outcome a={a} j={j} all={all} mySide={mySide} other={other} them={them} send={send} receive={receive} answer={answer} />}
     </div>
   );
 }
@@ -1137,7 +1157,7 @@ function HandoverHead({ a, j, them, answer }) {
     setup: j.swap ? 'Getting ready: deposits, addresses and pickups.' : 'Getting ready: address and pickup.',
     pickup: 'The courier is collecting the parcels.',
     transit: 'On the way.',
-    door: 'At the door.',
+    door: 'Delivered or at the door: time to check.',
   }[j.phase];
   if (!text) return null;
   return (
@@ -1152,8 +1172,16 @@ function HandoverHead({ a, j, them, answer }) {
   );
 }
 
-// Swaps: each person pays a refundable deposit, the low end of their own gift's value (capped). Demo payment.
-function DepositStep({ a, side, other, them, gift, answer }) {
+// One payment through the payment gateway. Busy while the checkout is open and the server checks it.
+function PayButton({ a, field, pay, done, children }) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => { setBusy(true); await pay(a, field, done); setBusy(false); };
+  return <button type="button" className="btn primary sm" disabled={busy} onClick={go}>{busy ? 'Paying…' : children}</button>;
+}
+const PAY_NOTE = 'Paid through a demo payment gateway (a stand-in for Razorpay): no real money moves.';
+
+// Swaps: each person pays a refundable deposit, worth the gift they receive (capped).
+function DepositStep({ a, side, other, them, gift, getting, pay }) {
   const mine = parseShip(a[`${side}Deposit`]);
   const theirs = parseShip(a[`${other}Deposit`]);
   const amount = depositFor(gift?.value);
@@ -1164,13 +1192,12 @@ function DepositStep({ a, side, other, them, gift, answer }) {
         <p className="leg-state ok"><PackageCheck size={16} /> You paid {rs(mine.amount)}. Refunded when you both accept.</p>
       ) : (
         <p className="request-next">
-          <span>Pay a refundable {rs(amount)} deposit. You get it back when the swap ends, even if it's called off. You lose it only if you send something that doesn't match your listing: then it goes to {them}.</span>
-          <button type="button" className="btn primary sm" onClick={() => answer(a, { [`${side}Deposit`]: JSON.stringify({ amount, paidAt: new Date().toISOString() }) }, `Deposit of ${rs(amount)} paid.`)}>
-            Pay {rs(amount)} (demo)
-          </button>
+          <span>Pay a refundable {rs(amount)} deposit, the value of the {getting?.title} you're getting. You get it back when the swap ends, even if it's called off. You lose it only if you send something that doesn't match your listing, or keep theirs without sending yours: then it goes to {them}. By paying you agree to this. Refunds take 5–7 working days.</span>
+          <PayButton a={a} field={`${side}Deposit`} pay={pay} done={`Deposit of ${rs(amount)} paid.`}>Pay {rs(amount)}</PayButton>
         </p>
       )}
       <p className="meta">{them}: {theirs?.paidAt ? `paid ${rs(theirs.amount)}` : 'not paid yet'}.</p>
+      {!mine?.paidAt && <p className="demo-note left">{PAY_NOTE} <button type="button" className="link-btn" onClick={openGuide}>How your money works</button></p>}
     </section>
   );
 }
@@ -1221,7 +1248,7 @@ function AddressStep({ a, side, them, place, savePlace, answer, purpose }) {
 }
 
 // What's coming to you, before pickup: a free gift's shipping is yours to pay; a code arrives when it's entered.
-function IncomingStep({ a, leg, them, answer }) {
+function IncomingStep({ a, leg, them, pay }) {
   const ship = shipOf(a, leg);
   if (isDigitalLeg(leg)) return null;
   if (!ship) return <p className="meta">Waiting for {them} to book the pickup of the {leg.title}.</p>;
@@ -1231,10 +1258,9 @@ function IncomingStep({ a, leg, them, answer }) {
         <h4>Shipping for the {leg.title}</h4>
         <p className="request-next">
           <span>{them} booked a {ship.courier} pickup. Free gifts ship at the receiver's cost.</span>
-          <button type="button" className="btn primary sm" onClick={() => answer(a, { [`${leg.from}Ship`]: JSON.stringify({ ...ship, paidAt: new Date().toISOString() }) }, `Shipping paid. ${them}'s pickup is on.`)}>
-            Pay {rs(ship.price)} (demo)
-          </button>
+          <PayButton a={a} field={`${leg.from}Ship`} pay={pay} done={`Shipping paid. ${them}'s pickup is on.`}>Pay {rs(ship.price)}</PayButton>
         </p>
+        <p className="demo-note left">{PAY_NOTE}</p>
       </section>
     );
   }
@@ -1242,12 +1268,18 @@ function IncomingStep({ a, leg, them, answer }) {
 }
 
 // Book the pickup of what you're sending: packing photo (required), courier, size, slot. Price and payer up front.
-function SendStep({ a, leg, them, item, answer, free, place, savePlace, from, to }) {
+function SendStep({ a, leg, them, item, answer, pay, free, place, savePlace, from, to }) {
+  // What couriers will carry (batteries by road only), and the same pickup day as the other parcel.
+  const rule = shippingRule(item);
+  const couriers = couriersFor(item);
+  const theirDay = parseShip(a[`${leg.to}Ship`])?.day ?? null;
   const [photo, setPhoto] = useState(null);
-  const [courier, setCourier] = useState(PICKUP_COURIERS[0].name);
+  const [picked, setCourier] = useState(couriers[0].name);
+  const courier = couriers.some((c) => c.name === picked) ? picked : couriers[0].name;
   const [size, setSize] = useState('small');
-  const days = pickupDays();
-  const [day, setDay] = useState(days[0]);
+  const days = theirDay ? [theirDay] : pickupDays();
+  const [chosenDay, setDay] = useState(days[0]);
+  const day = theirDay ?? chosenDay;
   const [slot, setSlot] = useState(SLOTS[0]);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1273,13 +1305,28 @@ function SendStep({ a, leg, them, item, answer, free, place, savePlace, from, to
       <section className="leg">
         <h4>You send: {leg.title}</h4>
         <p className="leg-state ok"><Truck size={16} /> {ship.courier} pickup booked, {dayLabel(ship.day)}, {ship.slot} · tracking {a[`${leg.from}Tracking`]}</p>
-        <p className="meta">{rs(ship.price)} · {ship.payer === 'sender' ? 'paid by you' : ship.paidAt ? `paid by ${them}` : `waiting for ${them} to pay`}.</p>
+        {ship.payer === 'sender' && !ship.paidAt ? (
+          <p className="request-next">
+            <span>Pay {rs(ship.price)} to confirm the pickup. Nothing is collected until it's paid.</span>
+            <PayButton a={a} field={`${leg.from}Ship`} pay={pay} done={`Paid ${rs(ship.price)}. ${ship.courier} pickup confirmed.`}>Pay {rs(ship.price)}</PayButton>
+          </p>
+        ) : (
+          <p className="meta">{rs(ship.price)} · {ship.payer === 'sender' ? 'paid by you' : ship.paidAt ? `paid by ${them}` : `waiting for ${them} to pay`}.</p>
+        )}
       </section>
     );
   }
   if (!to.pin) return <section className="leg"><h4>You send: {leg.title}</h4><p className="leg-state">Waiting for {them} to choose a delivery address.</p></section>;
   if (!place.address) {
     return <AddressStep a={a} side={leg.from} them={them} place={place} savePlace={savePlace} answer={answer} purpose="pickup" />;
+  }
+  if (rule?.kind === 'blocked') {
+    return (
+      <section className="leg">
+        <h4>You send: {leg.title}</h4>
+        <p className="leg-state bad"><TriangleAlert size={16} /> {rule.note} Cancel the swap above to get everything back.</p>
+      </section>
+    );
   }
   const pick = async (file) => {
     if (!file) return;
@@ -1291,11 +1338,13 @@ function SendStep({ a, leg, them, item, answer, free, place, savePlace, from, to
     setBusy(true);
     try {
       const at = new Date().toISOString();
-      const booking = { courier, size, day, slot, price: q.price, days: q.days, payer, bookedAt: at, paidAt: payer === 'sender' ? at : null };
-      await answer(a, {
+      const booking = { courier, size, day, slot, price: q.price, days: q.days, payer, bookedAt: at };
+      const booked = await answer(a, {
         [`${leg.from}Proof`]: await putProof(a.id, leg.from, photo), [`${leg.from}Courier`]: courier,
         [`${leg.from}Tracking`]: trackingId(), [`${leg.from}SentAt`]: at, [`${leg.from}Ship`]: JSON.stringify(booking),
-      }, payer === 'sender' ? `Paid ${rs(q.price)}. ${courier} pickup booked.` : `Pickup booked. ${them} pays ${rs(q.price)} shipping.`);
+      }, payer === 'sender' ? null : `Pickup booked. ${them} pays ${rs(q.price)} shipping.`);
+      // The sender pays straight after booking; the booking keeps its place if they close the window and pay later.
+      if (booked && payer === 'sender') await pay(a, `${leg.from}Ship`, `Paid ${rs(q.price)}. ${courier} pickup booked.`);
     } catch (err) {
       setError(`Not booked: ${err.message}`);
     }
@@ -1314,7 +1363,7 @@ function SendStep({ a, leg, them, item, answer, free, place, savePlace, from, to
           <div className="pair">
             <label className="field"><span className="label">Courier</span>
               <select value={courier} onChange={(e) => setCourier(e.target.value)} data-lenis-prevent>
-                {PICKUP_COURIERS.map((c) => <option key={c.name}>{c.name}</option>)}
+                {couriers.map((c) => <option key={c.name}>{c.name}</option>)}
               </select></label>
             <label className="field"><span className="label">Parcel size</span>
               <select value={size} onChange={(e) => setSize(e.target.value)} data-lenis-prevent>
@@ -1323,7 +1372,7 @@ function SendStep({ a, leg, them, item, answer, free, place, savePlace, from, to
           </div>
           <div className="pair">
             <label className="field"><span className="label">Pickup day</span>
-              <select value={day} onChange={(e) => setDay(e.target.value)} data-lenis-prevent>
+              <select value={day} onChange={(e) => setDay(e.target.value)} disabled={Boolean(theirDay)} data-lenis-prevent>
                 {days.map((d) => <option key={d} value={d}>{dayLabel(d)}</option>)}
               </select></label>
             <label className="field"><span className="label">Time</span>
@@ -1333,14 +1382,17 @@ function SendStep({ a, leg, them, item, answer, free, place, savePlace, from, to
           </div>
         </div>
       </div>
-      <p className="meta">The photo must show the {item?.title ?? leg.title} you listed: {them} compares it with your listing at the door.</p>
+      <p className="meta">The photo must show the {item?.title ?? leg.title} you listed: {them} compares it with your listing when it arrives.</p>
+      {theirDay && <p className="meta">Same day as {them}'s pickup, so both parcels travel together.</p>}
+      {rule && <p className="meta">{rule.note}</p>}
+      {item?.value?.[0] > 0 && q.price > item.value[0] && <p className="meta">Shipping ({rs(q.price)}) costs more than this gift's listed value ({rs(item.value[0])}).</p>}
       <p className="quote">
         <b>{rs(q.price)}</b> · arrives {q.days[0] === q.days[1] ? `in ${q.days[0]} day` : `in ${q.days[0]}–${q.days[1]} days`} after pickup
         {' · '}{payer === 'sender' ? 'you pay (you each pay to send your own gift)' : `${them} pays (free gifts ship at the receiver's cost)`}
       </p>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="btn primary sm" disabled={busy}>{busy ? 'Booking…' : payer === 'sender' ? `Pay ${rs(q.price)} and book pickup` : 'Book pickup'}</button>
-      <p className="demo-note left">Demo courier: no real pickup is booked and no money moves.</p>
+      <button className="btn primary sm" disabled={busy}>{busy ? 'Booking…' : payer === 'sender' ? `Book pickup and pay ${rs(q.price)}` : 'Book pickup'}</button>
+      <p className="demo-note left">Demo courier: no real pickup is booked. {payer === 'sender' && PAY_NOTE}</p>
     </form>
   );
 }
@@ -1356,7 +1408,7 @@ function PickupStep({ a, j, send, receive, them, bookError }) {
   const parcels = [mine && `your ${send.title}`, receive && !isDigitalLeg(receive) && `${them}'s ${receive.title}`].filter(Boolean).join(' and ');
   const report = async () => {
     setBusy(true);
-    try { await driverReport(j.pickupId, send.from, 'not_collected'); } catch (e) { setError(e.message); }
+    try { await demoReport(a.id, 'not_collected'); } catch (e) { setError(e.message); }
     setBusy(false);
   };
   return (
@@ -1406,6 +1458,7 @@ function Journey({ j, legs: ls, a, mySide }) {
                 </li>
               ))}
             </ol>
+            {j.attemptsOf(l).map((t) => <p key={t} className="meta">Nobody was home at {clock(Date.parse(t))}: the courier tried again.</p>)}
           </div>
         );
       })}
@@ -1414,31 +1467,31 @@ function Journey({ j, legs: ls, a, mySide }) {
   );
 }
 
-// What's coming to you, and the door. A parcel: compare the packing photo with the listing while it travels; at the
-// door you open it with the courier and tell them. They record it as delivered unless you refuse it (that refusal is
-// the courier's report, so in the demo it lives under "Demo tools"). A code has no courier: you say if it works.
-function DoorStep({ a, j, leg, them, item, answer, all }) {
+// What's coming to you. A parcel: compare the packing photo with the listing while it travels. Couriers don't open
+// boxes at the door, so you take it, open it, and have the check time to say it matches or report a problem (both
+// parcels then go back). Say nothing and it counts as accepted. A code has no courier: you say if it works.
+function DoorStep({ a, j, leg, them, item, answer }) {
   const [issue, setIssue] = useState(null);
   const [error, setError] = useState('');
   const proof = useSigned(a[`${leg.from}Proof`]);
   const digital = isDigitalLeg(leg);
   const atDoor = j.stepOf(leg) === DOOR_STEPS.length - 1;
+  const delivered = !digital && j.deliveredAt(leg);
   const got = j.gotOf(leg);
-  // The server marks the swap finished once every side has accepted.
+  // The server marks the swap finished once every side has accepted, and orders the returns after a problem.
   const decide = (fields, text) => answer(a, fields, text);
+  const back = j.swap ? 'Both parcels go back to their senders.' : `It goes back to ${them}.`;
   const refuseForm = (
     <form className="leg-form" onSubmit={(e) => {
       e.preventDefault();
       if (!issue.trim()) return;
-      // A code: you report it here. A parcel: the driver reports the refusal (the stand-in courier, in the demo).
-      if (digital) decide({ [`${leg.to}Got`]: 'problem', [`${leg.to}Issue`]: issue.trim() }, 'Reported. Both sides go back.');
-      else driverReport(j.pickupId, leg.from, 'refused', issue.trim()).catch((err) => setError(err.message));
+      decide({ [`${leg.to}Got`]: 'problem', [`${leg.to}Issue`]: issue.trim() }, digital ? 'Reported. Both sides go back.' : `Reported. ${back}`);
     }}>
       <label className="field"><span className="label">What's wrong?</span>
         <textarea rows={2} required autoFocus maxLength={300} value={issue ?? ''} onChange={(e) => setIssue(e.target.value)}
           placeholder={digital ? 'e.g. the code says already used' : 'e.g. a different item, damaged, missing parts'} /></label>
       <p className="request-next">
-        <button className="btn primary sm">{digital ? 'Report it' : 'Refuse it'}</button>
+        <button className="btn primary sm">Report it</button>
         <button type="button" className="btn sm quiet" onClick={() => setIssue(null)}>Back</button>
       </p>
     </form>
@@ -1459,64 +1512,109 @@ function DoorStep({ a, j, leg, them, item, answer, all }) {
       </section>
     );
   }
+  const notHome = () => demoReport(a.id, 'not_home').then(() => setError(''), (err) => setError(err.message));
   return (
-    <section className={`leg ${atDoor ? 'door' : ''}`}>
-      <h4>{atDoor ? `At your door: ${leg.title}` : `On its way to you: ${leg.title}`}</h4>
+    <section className={`leg ${atDoor || delivered ? 'door' : ''}`}>
+      <h4>{delivered ? `Delivered: ${leg.title}` : atDoor ? `At your door: ${leg.title}` : `On its way to you: ${leg.title}`}</h4>
       <div className="compare">
         <figure><Thumb item={item ?? { title: leg.title, category: 'other' }} /><figcaption>Listed</figcaption></figure>
         <figure><div className="thumb">{proof ? <Photo src={proof} /> : null}</div><figcaption>Packed by {them}</figcaption></figure>
       </div>
-      {atDoor ? (
+      {delivered ? (
+        issue === null ? (
+          <>
+            <p className="pickup-now">
+              <PackageCheck size={18} /> Open it and check it against the listing. You have {checkTime}, until {clock(j.checkBy(leg))}, to report a problem; after that it counts as accepted.
+            </p>
+            <p className="request-next">
+              <button type="button" className="btn primary sm" onClick={() => decide({ [`${leg.to}Got`]: 'ok' }, `You accepted the ${leg.title}.`)}>It matches</button>
+              <button type="button" className="btn sm quiet" onClick={() => setIssue('')}>Report a problem</button>
+            </p>
+          </>
+        ) : refuseForm
+      ) : atDoor ? (
         <>
-          <p className="pickup-now">
-            <Truck size={18} /> The courier is at your door. Open it with them: if it matches the listing, keep it; if not, tell them to take it back. They report it as delivered or refused.
-          </p>
-          <details className="demo-tools" open={issue !== null}>
+          <p className="pickup-now"><Truck size={18} /> The courier is at your door. Take the parcel; you check it once it's delivered.</p>
+          <details className="demo-tools">
             <summary>Demo tools</summary>
-            {issue === null ? (
-              <p className="request-next">
-                <span>Send the report a driver would if you told them it's the wrong item.</span>
-                <button type="button" className="btn sm" onClick={() => setIssue('')}>Refused at the door</button>
-              </p>
-            ) : refuseForm}
+            <p className="request-next">
+              <span>Send the report a driver would if nobody was home.</span>
+              <button type="button" className="btn sm" onClick={notHome}>Nobody home</button>
+            </p>
             {error && <p className="error" role="alert">{error}</p>}
           </details>
         </>
       ) : (
-        <p className="meta">Check now that the packing photo shows what was listed. At the door you open it with the courier and refuse it if it doesn't match.</p>
+        <p className="meta">Check now that the packing photo shows what was listed. Once it's delivered you open it and say if it matches.</p>
       )}
     </section>
   );
 }
 
 // How it ended, and who gets what back.
-function Outcome({ a, j, all, mySide, other, them, send, receive }) {
+function Outcome({ a, j, all, mySide, other, them, send, receive, answer }) {
   const lines = settle(a, all, mySide, j);
+  const { payout } = owed(lines);
+  const refund = parseShip(a[`${mySide}Refund`]);
+  const sentTo = parseShip(a[`${mySide}Payout`]);
+  // Paid through the payment gateway (older requests used instant demo payments, with nothing to refund).
+  const gateway = [a.ownerDeposit, a.askerDeposit, a.ownerShip, a.askerShip].some((f) => parseShip(f)?.paymentId);
   let head;
   let tone = 'ok';
   if (j.phase === 'done') head = j.swap ? 'Swap complete. You both accepted.' : (receive ? 'Received and accepted.' : `${them} received it and accepted.`);
   else if (j.phase === 'cancelled') { head = 'Cancelled before pickup. Nothing was collected.'; tone = ''; }
-  else if (j.phase === 'pickup-failed') {
+  else if (j.phase === 'pickup-failed' && j.kept?.length) {
+    head = j.kept.includes(mySide)
+      ? `You received ${them}'s ${receive?.title} but your ${send?.title} was never handed over, so your deposit pays ${them} for it.`
+      : `${them} received your ${send?.title} but never handed over the ${receive?.title}, so their deposit is paid to you.`;
+    tone = 'bad';
+  } else if (j.phase === 'pickup-failed') {
     const iFailed = j.failed.includes(mySide);
     head = iFailed
       ? `The courier couldn't collect your ${send?.title}, so the swap is called off. ${them}'s parcel goes back to them from the hub.`
       : `The courier couldn't collect ${them}'s ${receive?.title}, so the swap is called off.${send && !isDigitalLeg(send) ? ` Your ${send.title} comes back to you from the hub.` : ''}`;
     tone = '';
   } else if (j.phase === 'refused') {
-    if (j.dispute) { head = 'You both refused what arrived. Both parcels go back, and the deposits are held while it is reviewed.'; tone = 'bad'; }
-    else if (j.refused.includes(mySide)) { head = `${them} refused your ${send?.title} at the door: "${a[`${other}Issue`] ?? ''}". Both parcels go back.`; tone = 'bad'; }
-    else head = `You refused the ${receive?.title}. Both parcels go back to their senders.`;
+    if (j.dispute) { head = 'You both reported a problem. Both parcels go back, and the deposits are held while it is reviewed.'; tone = 'bad'; }
+    else if (j.refused.includes(mySide)) { head = `${them} reported a problem with your ${send?.title}: "${a[`${other}Issue`] ?? ''}". ${j.swap ? 'Both parcels go back to their senders.' : 'It comes back to you.'}`; tone = 'bad'; }
+    else head = `You reported a problem with the ${receive?.title}. ${j.swap ? 'Both parcels go back to their senders.' : `It goes back to ${them}.`}`;
   }
   return (
     <section className={`leg outcome ${tone}`}>
       <p className={`leg-state ${tone}`}>{tone === 'bad' ? <TriangleAlert size={16} /> : <PackageCheck size={16} />} {head}</p>
+      {(j.phase === 'pickup-failed' || j.phase === 'refused') && j.returns?.map((r) => {
+        const mine = r.from === mySide;
+        const what = mine ? `Your ${send?.title}` : `${them}'s ${receive?.title}`;
+        const where = r.state === 'returned' ? `back with ${mine ? 'you' : them}, ${clock(Date.parse(r.returnedAt))}`
+          : r.state === 'returning' ? `on its way back to ${mine ? 'you' : them} since ${clock(Date.parse(r.returningAt))}`
+          : 'about to be sent back';
+        return <p key={r.from} className="meta"><Truck size={14} /> Return: {what}, {where}. Tracking {a[`${r.from}Tracking`]}.</p>;
+      })}
       {lines.length > 0 && (
         <ul className="money">
           {lines.map((l) => <li key={l.text}><span>{l.text}</span><b className={l.amount < 0 ? 'neg' : ''}>{l.amount ? `${l.amount < 0 ? '−' : '+'}${rs(l.amount)}` : ''}</b></li>)}
         </ul>
       )}
-      {lines.length > 0 && <p className="demo-note left">Demo payments: no real money moved.</p>}
+      {gateway && refund?.amount > 0 && <p className="leg-state ok"><PackageCheck size={16} /> {rs(refund.amount)} refunded to the card or UPI account you paid with. Your bank shows it in 5–7 working days.</p>}
+      {gateway && !refund && moneyFinal(j) && lines.some((l) => l.kind === 'back') && <p className="meta">Sending your refund…</p>}
+      {gateway && !moneyFinal(j) && lines.some((l) => l.kind === 'back') && <p className="meta">Refunds go out once {j.dispute ? 'the dispute is settled' : 'every parcel is back home'}.</p>}
+      {payout > 0 && moneyFinal(j) && (sentTo
+        ? <p className="leg-state ok"><PackageCheck size={16} /> {rs(sentTo.amount)} from {them}'s deposit goes to {sentTo.upi} within 7 working days.</p>
+        : <UpiForm amount={payout} them={them} onSend={(upi) => answer(a, { [`${mySide}Upi`]: upi }, `We'll send ${rs(payout)} to ${upi}.`)} />)}
+      {lines.length > 0 && <p className="demo-note left">{gateway ? 'Demo payment gateway: no real money moved.' : 'Demo payments: no real money moved. Real refunds take 5–7 working days.'} <button type="button" className="link-btn" onClick={openGuide}>How your money works</button></p>}
     </section>
+  );
+}
+
+// Money owed to you from the other person's deposit is sent to your UPI ID: ask for it once.
+function UpiForm({ amount, them, onSend }) {
+  const [upi, setUpi] = useState('');
+  return (
+    <form className="leg-form upi-form" onSubmit={(e) => { e.preventDefault(); onSend(upi.trim()); }}>
+      <label className="field"><span className="label">Where should we send {rs(amount)} from {them}'s deposit?</span>
+        <input required value={upi} onChange={(e) => setUpi(e.target.value)} placeholder="Your UPI ID, like name@okbank" pattern="[\w.\-]{2,}@[a-zA-Z]{2,}" title="A UPI ID, like name@okbank" maxLength={80} /></label>
+      <button className="btn primary sm">Send it here</button>
+    </form>
   );
 }
 

@@ -1,5 +1,5 @@
 // @ts-ignore -- plain JS shared with the app: the server judges a request with the same rules the app shows
-import { depositFor, journey, PICKUP_COURIERS, quote, SIZES, SLOTS, trackingId } from '../../../src/shipping.js';
+import { CHECK_MS, couriersFor, journey, moneyFinal, owed, PICKUP_COURIERS, quote, settle, shippingRule, SIZES, SLOTS, trackingId } from '../../../src/shipping.js';
 import { change, client, legsOf, now, other, parse, profileOf, sideOf, subOf, type Side } from './store';
 
 // Everything a person does to a request, checked here before it's written. The apps can only read requests, so a
@@ -78,38 +78,49 @@ async function judge(a: any, side: Side, f: Record<string, any>) {
     return { status: f.status };
   }
 
+  // Where to send money owed to you from the other person's deposit (a UPI ID), once the swap is settled.
+  if (keys.includes(`${side}Upi`)) {
+    only(`${side}Upi`);
+    if (!moneyFinal(j)) fail('Wait until the swap is settled.');
+    const { payout } = owed(settle(a, legs, side, j));
+    if (payout <= 0) fail('Nothing is owed to you.');
+    if (a[`${side}Payout`]) fail('Already on its way.');
+    const upi = clip(f[`${side}Upi`], 80);
+    if (!/^[\w.-]{2,}@[a-zA-Z]{2,}$/.test(upi)) fail('Enter a UPI ID like name@okbank.');
+    return { [`${side}Payout`]: JSON.stringify({ amount: payout, upi, at: now() }) };
+  }
+
   if (!['accepted', 'given'].includes(a.status)) fail('This request is not in a handover.');
   const sending = legs.find((l) => l.from === side);
   const getting = legs.find((l) => l.to === side);
 
-  // The receiver of a code says whether it works. Parcels are the courier's to report, never the app's.
+  // The receiver's check: a code once it's handed over; a parcel once the courier has delivered it, within the check
+  // time (couriers don't open boxes at the door, so the receiver opens it and reports).
   if (keys.some((k) => /(Got|Issue)$/.test(k))) {
     only(`${side}Got`, `${side}Issue`);
-    const legacy = getting && !getting.digital && a[`${getting.from}SentAt`] && !a[`${getting.from}Ship`];
-    if (!getting || !(getting.digital || legacy)) fail('Parcels are confirmed by the courier at the door.');
+    if (!getting) fail('Nothing is coming to you.');
+    if (['done', 'pickup-failed', 'refused'].includes(j.phase)) fail('This swap is already settled.');
+    const legacy = !getting!.digital && a[`${getting!.from}SentAt`] && !a[`${getting!.from}Ship`];
     if (getting!.digital && !['door', 'transit'].includes(j.phase)) fail('The code has not been handed over yet.');
+    if (!getting!.digital && !legacy) {
+      const deliveredAt = (parse(a.courier)?.events?.[getting!.from] ?? []).find((e: any) => e.s === 'delivered')?.at;
+      if (!deliveredAt) fail('Check it once it has been delivered.');
+      if (Date.now() > Date.parse(deliveredAt) + CHECK_MS) fail('The time to report a problem has passed, so it counts as accepted.');
+    }
     if (a[`${side}Got`]) fail('You already answered.');
     const got = f[`${side}Got`];
-    if (got !== 'ok' && got !== 'problem') fail('Say whether it works.');
+    if (got !== 'ok' && got !== 'problem') fail('Say whether it matches.');
     const fields: Record<string, unknown> = { [`${side}Got`]: got };
     if (got === 'problem') fields[`${side}Issue`] = clip(f[`${side}Issue`], 300) || fail("Say what's wrong.");
-    const next = { ...a, ...fields };
-    if (legs.every((l) => next[`${l.to}Got`] === 'ok')) fields.status = 'done';
+    if (journey({ ...a, ...fields }, legs).phase === 'done') fields.status = 'done';
     return fields;
   }
 
   // Everything below is setting up the handover: only until the courier is booked.
   if (j.phase !== 'setup') fail('The handover is already under way.');
 
-  // Your deposit, in a swap: the low end of your own gift's value, capped. The amount is worked out here.
-  if (keys.includes(`${side}Deposit`)) {
-    only(`${side}Deposit`);
-    if (legs.length < 2) fail('Deposits are for swaps.');
-    if (parse(a[`${side}Deposit`])?.paidAt) fail('Your deposit is already paid.');
-    const { data: g } = await client.models.Gift.get({ id: side === 'owner' ? a.giftId : a.offerId });
-    const amount = depositFor([g?.valueLo ?? 0]);
-    return { [`${side}Deposit`]: JSON.stringify({ amount, paidAt: now() }) };
-  }
+  // Deposits and shipping are paid through payStart / payCheck (pay.ts), never marked paid from here.
+  if (keys.some((k) => /Deposit$/.test(k))) fail('Pay the deposit with the Pay button.');
 
   // Where your parcel is delivered: your saved address. Only its PIN code goes on the request.
   if (keys.includes(`${side}Pin`)) {
@@ -118,15 +129,6 @@ async function judge(a: any, side: Side, f: Record<string, any>) {
     const me = await profileOf(subOf(side === 'owner' ? a.giftOwner : a.asker));
     if (!me?.address || !me?.pin) fail('Save your address first.');
     return { [`${side}Pin`]: me.pin };
-  }
-
-  // A free gift's shipping, paid by its receiver.
-  if (keys.includes(`${o}Ship`)) {
-    only(`${o}Ship`);
-    const ship = parse(a[`${o}Ship`]);
-    if (!getting || getting.digital || !ship || ship.payer !== 'receiver') fail('That shipping is not yours to pay.');
-    if (ship.paidAt) fail('That shipping is already paid.');
-    return { [`${o}Ship`]: JSON.stringify({ ...ship, paidAt: now() }) };
   }
 
   // What you send: a code, or a parcel's pickup (packing photo, courier, size, slot). Price and payer set here.
@@ -141,17 +143,26 @@ async function judge(a: any, side: Side, f: Record<string, any>) {
   const proof = String(f[`${side}Proof`] ?? '');
   if (!new RegExp(`^gifts/[^/]+/proof-${a.id}-${side}\\.jpg$`).test(proof)) fail('Add a photo of the item you are packing.');
   const want = parse(f[`${side}Ship`]) ?? {};
-  const courier = PICKUP_COURIERS.find((c: any) => c.name === want.courier)?.name ?? fail('Pick a courier.');
+  // What couriers will carry: nothing flammable or pressurised; batteries by road only.
+  const { data: gift } = await client.models.Gift.get({ id: side === 'owner' ? a.giftId : a.offerId });
+  const rule = shippingRule(gift);
+  if (rule?.kind === 'blocked') fail(rule.note);
+  if (!PICKUP_COURIERS.some((c: any) => c.name === want.courier)) fail('Pick a courier.');
+  const courier = couriersFor(gift).find((c: any) => c.name === want.courier)?.name ?? fail(rule?.note ?? 'Pick a courier.');
   const size = SIZES.find((s: any) => s.id === want.size)?.id ?? fail('Pick a parcel size.');
   const slot = SLOTS.includes(want.slot) ? want.slot : fail('Pick a pickup slot.');
   const day = /^\d{4}-\d{2}-\d{2}$/.test(want.day ?? '') ? want.day : fail('Pick a pickup day.');
+  // Both pickups on the same day, so the parcels travel together (couriers can't hold one back for the other).
+  const theirDay = parse(a[`${o}Ship`])?.day;
+  if (theirDay && theirDay !== day) fail('Pick the same day as their pickup, so both parcels travel together.');
   const toPin = a[`${o}Pin`] ?? fail('They have not chosen a delivery address yet.');
   const [from, to] = await Promise.all([profileOf(subOf(a[side === 'owner' ? 'giftOwner' : 'asker'])), profileOf(subOf(a[o === 'owner' ? 'giftOwner' : 'asker']))]);
   if (!from?.address || !from?.pin) fail('Save your pickup address first.');
   const q = quote(courier, size, from!.city, to?.city, from!.pin, toPin);
   const payer = a.status === 'given' ? 'receiver' : 'sender';
   const at = now();
-  const ship = { courier, size, day, slot, price: q.price, days: q.days, payer, bookedAt: at, paidAt: payer === 'sender' ? at : null };
+  const ship = { courier, size, day, slot, price: q.price, days: q.days, payer, bookedAt: at, paidAt: null };
+  // The booking waits for its payment, through the payment gateway (pay.ts).
   return {
     [`${side}Proof`]: proof, [`${side}Courier`]: courier, [`${side}Tracking`]: trackingId(), [`${side}SentAt`]: at,
     [`${side}Ship`]: JSON.stringify(ship),
