@@ -910,6 +910,9 @@ function ListGift({ onAdd }) {
   );
 }
 
+// Santa's Swap Helper: a PartyRock app (AWS's generative AI playground) that suggests what to swap a gift for.
+const SWAP_HELPER = 'https://partyrock.aws/u/rosshhann/KRE760aWo1VY/Santa%27s-Swap-Helper';
+
 // What the photo lookup did, and that it can be wrong. It runs by itself as soon as a photo is added.
 function Scout({ photo, scout }) {
   const f = scout.found;
@@ -925,6 +928,7 @@ function Scout({ photo, scout }) {
           : scout.busy ? 'Reading your photo…'
           : photo ? 'Add another photo to fill this in again.' : 'Add a photo of the front of the box, close up: AI fills in the rest.')}
       </small>
+      <a className="scout-helper" href={SWAP_HELPER} target="_blank" rel="noreferrer">Not sure what to ask for? Try Santa's Swap Helper (AI on AWS PartyRock)</a>
     </div>
   );
 }

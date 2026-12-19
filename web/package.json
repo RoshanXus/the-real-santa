@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/match.test.js src/shipping.test.js amplify/tests/",
+    "test": "node --test src/match.test.js src/shipping.test.js \"amplify/tests/*.test.ts\"",
     "check": "tsc --noEmit -p amplify && npm test"
   },
   "dependencies": {

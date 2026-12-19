@@ -66,6 +66,7 @@ Without AWS (no `amplify_outputs.json`), the app runs in local mode, with accoun
 - **Live alerts:** each side gets a pop-up the moment the other acts, plus a count on the Account tab for anything waiting on you.
 
 ### Guide pages
+- **Santa's Swap Helper** ([PartyRock app](https://partyrock.aws/u/rosshhann/KRE760aWo1VY/Santa%27s-Swap-Helper), linked from List a gift): built on AWS PartyRock, it suggests what to swap a gift for, writes a listing note and guesses its price.
 - **Chat with Santa:** a floating button with Santa's face on every page opens a chat with a small **RAG agent** (`santa-help` Lambda). It retrieves the FAQ answers and swap steps that match the question (BM25 with synonyms), then has Amazon Nova 2 Lite on Bedrock write a short answer from only those, citing them. Anyone can ask, signed in or not (Cognito guest identities), a few questions a minute each. Until Bedrock is allowed on this account it returns the best-matching FAQ answer word for word, with its source.
 - **How it works** (`/how.html`): the swap, the money and the refunds in five pictures, plus a "What if something goes wrong?" picker that shows what you pay and get back in each case.
 - **FAQ** (`/faq.html`): 28 short answers with search and topics.

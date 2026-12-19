@@ -49,7 +49,6 @@ export default function SantaChat() {
       {open && (
         <section className="sc-panel" role="dialog" aria-label="Chat with Santa">
           <header className="sc-head">
-            <img src="/santa-face.webp" alt="" width="36" height="36" />
             <div><b>Santa's helper</b><small>Answers from our FAQ and swap rules</small></div>
             <button type="button" className="sc-close" aria-label="Close chat" onClick={() => setOpen(false)}><X size={18} /></button>
           </header>
@@ -73,8 +72,10 @@ export default function SantaChat() {
             <p className="sc-ideas">{IDEAS.map((t) => <button key={t} type="button" className="chip ghost" onClick={() => ask(t)}>{t}</button>)}</p>
           )}
           <form className="sc-form" onSubmit={(e) => { e.preventDefault(); ask(q); }}>
-            <input ref={input} value={q} maxLength={300} onChange={(e) => setQ(e.target.value)} placeholder="Ask Santa…" aria-label="Your question" />
-            <button className="sc-send" aria-label="Send" disabled={busy || q.trim().length < 3}><ArrowUp size={18} /></button>
+            <label className="sc-pill">
+              <input ref={input} value={q} maxLength={300} onChange={(e) => setQ(e.target.value)} placeholder="Ask Santa…" aria-label="Your question" />
+              <button className="sc-send" aria-label="Send" disabled={busy || q.trim().length < 3}><ArrowUp size={16} /></button>
+            </label>
           </form>
         </section>
       )}
