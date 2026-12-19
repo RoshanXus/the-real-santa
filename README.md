@@ -137,7 +137,7 @@ npm run dev
 
 For Google login, the OAuth client's redirect URI is `https://<oauth domain from amplify_outputs.json>/oauth2/idpresponse`.
 
-Tests: `npm test` runs 52, covering the matching and refund rules, the courier's signatures and forged pickup IDs, the photo lookup's guards, the box-text naming (recorded cases from real photos) and Chat with Santa's retrieval. `npm run check` adds the backend type-check, and every Amplify build runs it before deploying: a failing test stops the deploy.
+Tests: `npm test` runs 52, covering the matching and refund rules, the courier's signatures and forged pickup IDs, the photo lookup's guards, the box-text naming (recorded cases from real photos) and Chat with Santa's retrieval. `npm run check` adds the backend type-check. Every Amplify build runs the tests before deploying (and the deploy type-checks the backend): a failing test stops the deploy.
 
 ## Project layout
 

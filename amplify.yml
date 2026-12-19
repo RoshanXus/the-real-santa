@@ -11,8 +11,9 @@ applications:
           commands:
             - nvm install 22 && nvm use 22
             - npm ci --cache .npm --prefer-offline
-            # Type-check the backend and run every test (app rules and server checks) first: a failure stops the deploy.
-            - npm run check
+            # Run every test (app rules and server checks) first: a failure stops the deploy. (The deploy below type-checks
+            # the backend itself, once Amplify has generated the types it needs.)
+            - npm test
             - npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID
     frontend:
       phases:
