@@ -23,7 +23,7 @@ const QA = [
   ['gifts', 'twice', 'Can I ask for the same gift twice?', 'No. You can have one request per gift. Tap “Asked” on the gift to cancel your request.'],
   ['gifts', 'free', 'Can I give a gift away for free?', 'Yes. Mark it as free when you list it. The person who gets it pays the courier.'],
   ['gifts', 'banned', 'What can’t I send?', 'Couriers won’t carry perfume, sprays, lighters, fireworks, gas or alcohol. Gadgets with batteries go by road. Liquids go only if sealed.'],
-  ['gifts', 'digital', 'How do digital gifts work?', 'The giver types the code into the app. You try it and say if it works. No courier needed.'],
+  ['gifts', 'digital', 'Can I swap gift cards or codes?', 'Not for now. Only real things you can post. A code can’t be checked before it’s used, so we can’t keep that swap safe.'],
   ['money', 'deposit', 'What is a deposit?', 'A promise in money. In a swap, each of you pays one before the gifts travel. It’s worth the gift you get, and never more than ₹10,000.'],
   ['money', 'fee', 'Is the deposit a fee?', 'No. If the swap goes well, every rupee of it comes back to you.'],
   ['money', 'freedeposit', 'Do free gifts need a deposit?', 'No. Only swaps have deposits. For a free gift you only pay the courier.'],

@@ -14,6 +14,7 @@ export async function askFor(giftId: string, note: string | null | undefined, su
   const owner = (g as any)?.owner as string | undefined;
   if (!g || !owner || g.taken) fail('That gift is no longer available.');
   if (subOf(owner) === sub) fail("That's your own gift.");
+  if (g!.kind === 'digital') fail('Gift cards and codes are no longer offered.');
   const me = await profileOf(sub);
   if (!me?.owner) fail('Your profile is not set up yet. Reload and try again.');
   // One request per person per gift. The id is made from both, so a double tap (or a second tab, or the dialog

@@ -3,7 +3,7 @@ import {
   ArrowLeftRight, BookOpen, CreditCard, Gamepad2, Ticket, Tv, Check, CheckCheck, Clock, CookingPot, Eye, EyeOff, Gift, Headphones, ImagePlus,
   ExternalLink, Lamp, LogOut, MapPin, PackageCheck, PartyPopper, Puzzle, Repeat, Search, Shirt, Trash2, TriangleAlert, Truck, Wind, X,
 } from 'lucide-react';
-import { CATEGORIES, CONDITIONS, DIGITAL_CATEGORIES, items as sampleItems, users } from './data';
+import { CATEGORIES, CONDITIONS, items as sampleItems, users } from './data';
 import { communityActivity, findSwaps, wants as wantsItem } from './match';
 import { edgeFill, shrink } from './image';
 import {
@@ -98,7 +98,7 @@ export default function App() {
     ...Object.values(deals).filter((d) => d.stage !== 'proposed').flatMap((d) => d.gives.map((g) => g.item)),
     ...Object.entries(requests).filter(([, r]) => r.stage === 'accepted' || r.stage === 'received').map(([id]) => id), // free gifts given to you
   ]), [deals, requests]);
-  const market = useMemo(() => allItems.filter((i) => !locked.has(i.id) && !expired(i)), [allItems, locked]);
+  const market = useMemo(() => allItems.filter((i) => !locked.has(i.id) && !expired(i) && !isDigital(i)), [allItems, locked]);
   // Same city first: a ₹600 gift isn't worth a courier across India, so a hand-over nearby wins.
   const myCity = account?.city?.trim().toLowerCase();
   const near = (person) => Boolean(myCity) && person?.city?.toLowerCase() === myCity;
@@ -171,7 +171,7 @@ export default function App() {
   // Gifts still with their owner: not swapped away, not already given to you.
   // Real users' gifts come first, then the sample community's.
   const available = [
-    ...community.filter((i) => !i.taken && !expired(i)),
+    ...community.filter((i) => !i.taken && !expired(i) && !isDigital(i)), // digital gifts are no longer offered
     ...sampleItems.filter((i) => dealOf.get(i.id)?.stage !== 'done' && requests[i.id]?.stage !== 'received' && !expired(i)),
   ];
   const swapFor = new Map();
@@ -210,7 +210,7 @@ export default function App() {
     setWants(s.wants);
     setRequests(s.requests);
     setDeals(s.deals);
-    setMine(s.mine);
+    setMine(s.mine.filter((i) => !isDigital(i))); // digital gifts are no longer offered
     lastSaved.current = s.account ? JSON.stringify({ account: acc, wants: s.wants, requests: s.requests, deals: s.deals }) : '';
     setLoadState({ state: 'done' });
     return acc;
@@ -771,9 +771,9 @@ function Counter({ value }) {
   return <span ref={ref}>0</span>;
 }
 
+// Physical gifts only. Digital gifts (gift cards, codes) were taken off the site: a code can't be checked before it's used.
 const blank = {
-  kind: 'physical', title: '', category: 'kitchen', lo: '', hi: '', condition: 'Unopened', giftedBy: '', giveaway: false, note: '',
-  balance: '', expMonth: '', expYear: '',
+  title: '', category: 'kitchen', lo: '', hi: '', condition: 'Unopened', giftedBy: '', giveaway: false, note: '',
 };
 const NOTE_MAX = 200;
 
@@ -793,19 +793,14 @@ function ListGift({ onAdd }) {
       setError("Couldn't read that photo. Try a JPG or PNG.");
     }
   }
-  const digital = form.kind === 'digital';
-  const setKind = (kind) => setForm({ ...form, kind, category: kind === 'digital' ? DIGITAL_CATEGORIES[0] : CATEGORIES[0] });
-  const years = Array.from({ length: 6 }, (_, i) => String(new Date().getFullYear() + i));
   function submit(e) {
     e.preventDefault();
-    const expires = digital && form.expMonth ? `${form.expYear || years[0]}-${form.expMonth}` : null;
-    if (expires && expires < thisMonth()) return setError('That one has already expired, so nobody could use it.');
-    const lo = Number(digital ? form.balance : form.lo), hi = Number(digital ? form.balance : form.hi || form.lo);
+    const lo = Number(form.lo), hi = Number(form.hi || form.lo);
     onAdd({
       id: crypto.randomUUID(), ownerId: 'me', photo, title: form.title.trim(), category: form.category,
-      value: [Math.min(lo, hi), Math.max(lo, hi)], condition: digital ? null : form.condition,
+      value: [Math.min(lo, hi), Math.max(lo, hi)], condition: form.condition,
       giftedBy: form.giftedBy || null, giveaway: form.giveaway, note: form.note.trim() || null,
-      kind: form.kind, expires,
+      kind: 'physical', expires: null,
     });
     setForm(blank);
     setPhoto(null);
@@ -817,11 +812,6 @@ function ListGift({ onAdd }) {
       <div className="section-head" data-reveal>
         <h2>List a gift</h2>
         <img className="head-art" src="/watch.webp" alt="" />
-        {/* In the heading row, so switching kinds never makes the form taller. */}
-        <div className="seg kind-seg" role="group" aria-label="What kind of gift">
-          <button type="button" aria-pressed={!digital} onClick={() => setKind('physical')}>Physical</button>
-          <button type="button" aria-pressed={digital} onClick={() => setKind('digital')}><span className="wide-only">Gift card / </span>Digital</button>
-        </div>
       </div>
       <form className="panel list-form" onSubmit={submit} data-reveal>
         {/* Desktop: photo and note share the left column so the fields stay three rows and the form fits one screen. */}
@@ -847,29 +837,13 @@ function ListGift({ onAdd }) {
         <div className="fields">
           {error && <p className="error" role="alert">{error}</p>}
           <Field label="What is it?" span={4}>
-            <input required value={form.title} onChange={set('title')} placeholder={digital ? 'Amazon gift card' : 'Pressure cooker, 3 litre'} />
+            <input required value={form.title} onChange={set('title')} placeholder="Pressure cooker, 3 litre" />
           </Field>
           <Field label="Category" span={2}>
             <select value={form.category} onChange={set('category')} data-lenis-prevent>
-              {(digital ? DIGITAL_CATEGORIES : CATEGORIES).map((c) => <option key={c} value={c}>{c[0].toUpperCase() + c.slice(1)}</option>)}
+              {CATEGORIES.map((c) => <option key={c} value={c}>{c[0].toUpperCase() + c.slice(1)}</option>)}
             </select>
           </Field>
-          {digital ? (<>
-          <Field label="Balance (₹)" span={2}>
-            <input required type="number" min="1" inputMode="numeric" value={form.balance} onChange={set('balance')} />
-          </Field>
-          <Field label="Expires" span={4}>
-            <span className="pair-inline">
-              <select aria-label="Expiry month" value={form.expMonth} onChange={set('expMonth')} data-lenis-prevent>
-                <option value="">No expiry</option>
-                {MONTHS.map((m, i) => <option key={m} value={String(i + 1).padStart(2, '0')}>{m}</option>)}
-              </select>
-              <select aria-label="Expiry year" value={form.expYear || years[0]} onChange={set('expYear')} disabled={!form.expMonth} data-lenis-prevent>
-                {years.map((y) => <option key={y}>{y}</option>)}
-              </select>
-            </span>
-          </Field>
-          </>) : (<>
           <Field label="Condition" span={2}>
             <select value={form.condition} onChange={set('condition')} data-lenis-prevent>
               {CONDITIONS.map((c) => <option key={c}>{c}</option>)}
@@ -881,7 +855,6 @@ function ListGift({ onAdd }) {
           <Field label="Value to (₹)" span={2}>
             <input type="number" min="0" inputMode="numeric" value={form.hi} onChange={set('hi')} />
           </Field>
-          </>)}
           <Field label="Who gave it to you?" hint={<><EyeOff size={14} /> They won't see this listing.</>} span={6}>
             <select value={form.giftedBy} onChange={set('giftedBy')} data-lenis-prevent>
               <option value="">Someone not on The Real Santa</option>
@@ -1897,12 +1870,12 @@ function Browse({ available, card, city }) {
   const [freeOnly, setFreeOnly] = useState(false);
   const [nearOnly, setNearOnly] = useState(false);
   const inCity = (i) => Boolean(city) && ownerOf(i).city.toLowerCase() === city.trim().toLowerCase();
-  const cats = ['all', ...new Set(sampleItems.filter((i) => !isDigital(i)).map((i) => i.category)), 'digital'];
+  const cats = ['all', ...new Set(sampleItems.map((i) => i.category))];
   const query = q.trim().toLowerCase();
   const shown = available.filter((i) => {
     const o = ownerOf(i);
     return i.giftedBy !== 'me' // never show you a gift you gave
-      && (cat === 'all' || (cat === 'digital' ? isDigital(i) : i.category === cat))
+      && (cat === 'all' || i.category === cat)
       && (!freeOnly || i.giveaway)
       && (!nearOnly || inCity(i))
       && (!query || `${i.title} ${i.category} ${o.name} ${o.city}`.toLowerCase().includes(query));
@@ -1926,7 +1899,7 @@ function Browse({ available, card, city }) {
           {/* "Free only" right after "All", so it's never off-screen at the end of the row on phones. */}
           {cats.map((c, n) => (<Fragment key={c}>
             <button type="button" className="filter" aria-pressed={cat === c} onClick={() => setCat(c)}>
-              {c === 'all' ? 'All' : c === 'digital' ? 'Gift cards and digital' : c[0].toUpperCase() + c.slice(1)}
+              {c === 'all' ? 'All' : c[0].toUpperCase() + c.slice(1)}
             </button>
             {n === 0 && (
               <><button type="button" className="filter free" aria-pressed={freeOnly} onClick={() => setFreeOnly(!freeOnly)}>
