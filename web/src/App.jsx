@@ -7,7 +7,7 @@ import { CATEGORIES, CONDITIONS, items as sampleItems, users } from './data';
 import { communityActivity, findSwaps, wants as wantsItem } from './match';
 import { edgeFill, shrink } from './image';
 import {
-  CHECK_MS, couriersFor, depositFor, DOOR_STEPS, journey, moneyFinal, owed, parseShip, payerOf, pickupDays, quote, settle, shippingRule, SIZES, SLOTS, trackingId,
+  approx, CHECK_MS, couriersFor, depositFor, DOOR_STEPS, journey, moneyFinal, owed, parseShip, payerOf, pickupDays, quote, settle, shippingRule, SIZES, SLOTS, trackingId,
 } from './shipping';
 import { Closed, pay } from './pay';
 import MoneyGuide, { openGuide } from './MoneyGuide';
@@ -26,8 +26,7 @@ const ICONS = {
   kitchen: CookingPot, 'home decor': Lamp, electronics: Headphones, clothing: Shirt,
   books: BookOpen, toys: Puzzle, beauty: Wind, other: Gift,
 };
-const rupees = ([lo, hi]) =>
-  `≈ ₹${lo.toLocaleString('en-IN')}${hi > lo ? `–${hi.toLocaleString('en-IN')}` : ''}`;
+const rupees = (value) => `≈ ₹${approx(value).toLocaleString('en-IN')}`;
 const nameOf = (id) => users.find((u) => u.id === id)?.name;
 // Gift cards and codes were taken off the site (a code can't be checked before it's used): hide any old ones.
 const oldCard = (it) => it.kind === 'digital';
@@ -766,7 +765,7 @@ function Counter({ value }) {
 }
 
 const blank = {
-  title: '', category: 'kitchen', lo: '', hi: '', condition: 'Unopened', giveaway: false, note: '', weightKg: null,
+  title: '', category: 'kitchen', price: '', condition: 'Unopened', giveaway: false, note: '', weightKg: null,
 };
 const NOTE_MAX = 200;
 
@@ -776,46 +775,71 @@ function ListGift({ onAdd }) {
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState(false);
   const [scout, setScout] = useState({ busy: false, found: null, error: '' });
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  // Fields the photo lookup filled in. Typing in one makes it yours: a later lookup never overwrites it.
+  const filled = useRef(new Set());
+  const asked = useRef(0); // the newest lookup; a slower answer for an older photo is dropped
+  const set = (k) => (e) => {
+    filled.current.delete(k);
+    setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  };
 
   async function pick(file) {
     if (!file?.type.startsWith('image/')) return setError('Choose an image file.');
     try {
-      setPhoto(await shrink(file));
+      const small = await shrink(file);
+      const big = await shrink(file, 1280); // sharper copy only for the lookup: small print on a box needs it
+      setPhoto(small);
       setError('');
-      setScout({ busy: false, found: null, error: '' });
+      if (cloud) lookUp(big); // straight away: the form fills itself in while the person looks at the photo
     } catch {
       setError("Couldn't read that photo. Try a JPG or PNG.");
     }
   }
-  // Amazon Bedrock names the gift in the photo and looks up its price in India and its weight.
-  async function lookUp() {
+  // AI on AWS names the gift in the photo (Amazon Bedrock, or Amazon Rekognition while Bedrock is unavailable) and,
+  // with Bedrock, looks up its price in India and its weight. It fills only empty fields or ones it filled before.
+  async function lookUp(image) {
+    const mine = ++asked.current;
     setScout({ busy: true, found: null, error: '' });
     try {
-      const r = await describeGift(photo);
-      setForm((f) => ({
-        ...f, title: r.title || f.title, category: CATEGORIES.includes(r.category) ? r.category : f.category,
-        condition: CONDITIONS.includes(r.condition) ? r.condition : f.condition,
-        lo: r.lo ? String(r.lo) : f.lo, hi: r.hi ? String(r.hi) : f.hi, weightKg: r.weightKg ?? null,
-      }));
+      const r = await describeGift(image);
+      if (mine !== asked.current) return;
+      const price = r.lo || r.hi ? String(approx([r.lo || r.hi, r.hi || r.lo])) : '';
+      setForm((f) => {
+        const next = { ...f, weightKg: r.weightKg ?? f.weightKg };
+        const fill = (k, v, empty) => {
+          if (!v || !(empty || filled.current.has(k))) return;
+          next[k] = v;
+          filled.current.add(k);
+        };
+        fill('title', r.title, !f.title.trim());
+        fill('category', CATEGORIES.includes(r.category) ? r.category : '', f.category === blank.category);
+        fill('condition', CONDITIONS.includes(r.condition) ? r.condition : '', f.condition === blank.condition);
+        fill('price', price, !f.price);
+        return next;
+      });
       setScout({ busy: false, found: r, error: '' });
     } catch (err) {
-      const off = /not allowed|AccessDenied|not authorized/i.test(err.message ?? '');
-      setScout({ busy: false, found: null, error: off ? "The photo lookup isn't switched on yet. Fill it in yourself." : err.message || "Couldn't look it up. Fill it in yourself." });
+      if (mine !== asked.current) return;
+      // What it filled in from an earlier photo is wrong for this one: clear it (what the person typed stays).
+      setForm((f) => { const next = { ...f }; for (const k of filled.current) next[k] = blank[k]; return next; });
+      filled.current.clear();
+      setScout({ busy: false, found: null, error: "Couldn't read this photo. Fill it in yourself." });
     }
   }
   function submit(e) {
     e.preventDefault();
-    const lo = Number(form.lo), hi = Number(form.hi || form.lo);
+    const price = Math.round(Number(form.price));
     onAdd({
       id: crypto.randomUUID(), ownerId: 'me', photo, title: form.title.trim(), category: form.category,
-      value: [Math.min(lo, hi), Math.max(lo, hi)], condition: form.condition,
+      value: [price, price], condition: form.condition,
       giftedBy: null, giveaway: form.giveaway, note: form.note.trim() || null,
       kind: 'physical', expires: null, weightKg: form.weightKg ?? null,
     });
     setForm(blank);
     setPhoto(null);
     setError('');
+    asked.current++;
+    filled.current.clear();
     setScout({ busy: false, found: null, error: '' });
   }
 
@@ -856,18 +880,15 @@ function ListGift({ onAdd }) {
               {CATEGORIES.map((c) => <option key={c} value={c}>{c[0].toUpperCase() + c.slice(1)}</option>)}
             </select>
           </Field>
-          <Field label="Condition" span={2}>
+          <Field label="Condition" span={3}>
             <select value={form.condition} onChange={set('condition')} data-lenis-prevent>
               {CONDITIONS.map((c) => <option key={c}>{c}</option>)}
             </select>
           </Field>
-          <Field label="Value from (₹)" span={2}>
-            <input required type="number" min="0" inputMode="numeric" value={form.lo} onChange={set('lo')} />
+          <Field label="About what it cost (₹)" span={3}>
+            <input required type="number" min="0" inputMode="numeric" value={form.price} onChange={set('price')} placeholder="e.g. 1500" />
           </Field>
-          <Field label="Value to (₹)" span={2}>
-            <input type="number" min="0" inputMode="numeric" value={form.hi} onChange={set('hi')} />
-          </Field>
-          {cloud && <Scout photo={photo} scout={scout} onLookUp={lookUp} />}
+          {cloud && <Scout photo={photo} scout={scout} />}
         </div>
         <div className="list-foot">
           <label className="check">
@@ -881,20 +902,20 @@ function ListGift({ onAdd }) {
   );
 }
 
-// The photo lookup: one button, then what it found and where (the price comes from the web when it can).
-function Scout({ photo, scout, onLookUp }) {
+// What the photo lookup did, and that it can be wrong. It runs by itself as soon as a photo is added.
+function Scout({ photo, scout }) {
   const f = scout.found;
+  const by = f?.via === 'bedrock' ? 'Amazon Bedrock' : 'Amazon Rekognition';
   return (
     <div className="field span-6 scout">
-      <button type="button" className="btn sm" disabled={!photo || scout.busy} onClick={onLookUp}>
-        <ScanSearch size={16} /> {scout.busy ? 'Looking it up…' : f ? 'Look it up again' : 'Fill in from the photo'}
-      </button>
-      <small className={`meta ${scout.error ? 'error' : ''}`} role="status">
+      <small className={`meta ${scout.error ? 'error' : ''} ${!f && !scout.error && !scout.busy ? 'idle' : ''}`} role="status">
+        <ScanSearch size={14} />{' '}
         {scout.error || (f
-          ? <>{f.priced === 'web' ? 'Price new online' : 'Rough price new'}: {rupees([f.lo, f.hi])}{f.weightKg ? ` · about ${f.weightKg} kg` : ''}
-            {f.sources?.length > 0 && <> · from {f.sources.map((s, i) => <Fragment key={s.url}>{i > 0 && ', '}<a href={s.url} target="_blank" rel="noreferrer">{s.title}</a></Fragment>)}</>}. Check it before you list.</>
-          : scout.busy ? 'Amazon Bedrock is reading the photo and checking prices online.'
-          : photo ? 'AI names it and finds its price and weight online.' : 'Add a photo, and AI can fill this in.')}
+          ? <>Filled in by {by} from your photo. It can make mistakes, so check each field.
+            {f.priced !== 'none' && f.lo > 0 && <> Price new {f.priced === 'web' ? 'online' : '(rough)'}: {rupees([f.lo, f.hi])}{f.weightKg ? `, about ${f.weightKg} kg` : ''}
+              {f.sources?.length > 0 && <>, from {f.sources.map((src, i) => <Fragment key={src.url}>{i > 0 && ', '}<a href={src.url} target="_blank" rel="noreferrer">{src.title}</a></Fragment>)}</>}.</>}</>
+          : scout.busy ? 'Reading your photo…'
+          : photo ? 'Add another photo to fill this in again.' : 'Add a photo of the front of the box, close up: AI fills in the rest.')}
       </small>
     </div>
   );
@@ -2341,7 +2362,7 @@ function Photo({ src, alt = '' }) {
   );
 }
 
-// Condition and a value range.
+// Condition and an approximate price.
 function ItemMeta({ it }) {
   return <p className="meta">{it.condition} · <span className="nowrap">{rupees(it.value)}</span></p>;
 }

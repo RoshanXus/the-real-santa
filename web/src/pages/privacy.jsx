@@ -26,7 +26,7 @@ const SECTIONS = [
     'Your account: your email address, and your password if you sign up with email. Passwords are kept by Amazon Cognito; we never see them.',
     'With “Continue with Google”: only your name and email address. We never see your Google password, contacts or files.',
     'Your profile: your name, your city, and the gifts you want.',
-    'Your gifts: what you list (title, category, value range, condition, a note) and its photo.',
+    'Your gifts: what you list (title, category, approximate price, condition, a note) and its photo.',
     'Your swaps: who asked for what, the answers, notes you write to each other, delivery progress, and a photo of each gift being packed.',
     'Your address and PIN code, for the courier. Your UPI ID, if you’re owed deposit money.',
     'Payments: the amount and the payment company’s reference for each payment. Card, UPI and bank details go to Razorpay, never to us. In this demo no real money moves.',
@@ -42,7 +42,7 @@ const SECTIONS = [
   ]],
   ['Where it’s kept', [
     'Everything is stored on Amazon Web Services (AWS) in Mumbai, India: accounts in Amazon Cognito, swaps and profiles in Amazon DynamoDB, photos in Amazon S3. Data is sent over HTTPS.',
-    'If you tap “Fill in from the photo”, that photo is sent to Amazon Bedrock in the US to name the gift and look up its price. It isn’t stored there or used to train models.',
+    'When you add a photo to list a gift, it is sent to Amazon Bedrock in the US, or Amazon Rekognition in Mumbai, to name the gift and look up its price. It isn’t stored there or used to train models.',
     'Your browser keeps your login session so you stay signed in. We use no advertising or tracking cookies. The site loads its fonts from Google Fonts.',
   ]],
   ['How long we keep it', [

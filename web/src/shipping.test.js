@@ -52,9 +52,10 @@ const courier = (owner = [], asker = []) => JSON.stringify({
 });
 const upTo = (last) => ['picked_up', 'at_hub', 'in_transit', 'out_for_delivery', 'at_door', 'delivered'].slice(0, ['picked_up', 'at_hub', 'in_transit', 'out_for_delivery', 'at_door', 'delivered'].indexOf(last) + 1);
 
-test('deposit is the low end of the value, capped at 10000', () => {
-  assert.equal(depositFor([1200, 1800]), 1200);
-  assert.equal(depositFor([8000, 12000]), 8000);
+test('deposit is the approximate price of the gift, capped at 10000', () => {
+  assert.equal(depositFor([1500, 1500]), 1500);
+  assert.equal(depositFor([1200, 1800]), 1500); // an older range: its middle
+  assert.equal(depositFor([8000, 12000]), 10000);
   assert.equal(depositFor([15000, 20000]), 10000);
 });
 

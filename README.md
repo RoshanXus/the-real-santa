@@ -31,7 +31,8 @@ Everything runs on AWS in **Mumbai (ap-south-1)**. The site is hosted on **AWS A
 | **AWS Secrets Manager** | The secret the courier and our server sign every message with: generated once, never seen by anyone, kept across deploys. |
 | **Amazon EventBridge** | A 5-minute schedule that books any paid-up swap whose courier booking failed, checks the payment gateway for payments made just before a tab was closed, and sends refunds that are due, so nothing waits for someone to reopen the app. |
 | **Amazon S3** (Amplify Storage) | Gift photos and packing (proof-of-dispatch) photos, under `gifts/<your identity id>/`. Only you can upload or delete yours; logged-in users can view them through short-lived signed links. |
-| **Amazon Bedrock** | *Fill in from the photo* on the List a gift form: Amazon Nova 2 Lite names the gift, its category and condition from the photo, then searches the web with Nova web grounding for its price in India and its weight, citing the pages it used. The weight picks the parcel size when it's sent. Called in us-east-1, where web grounding runs; the photo is sent, not stored. |
+| **Amazon Bedrock** | The photo lookup on the List a gift form, which runs as soon as a photo is added: Amazon Nova 2 Lite names the gift, its category and condition from the photo, then searches the web with Nova web grounding for its price in India and its weight, citing the pages it used. The weight picks the parcel size when it's sent. Called in us-east-1, where web grounding runs; the photo is sent, not stored. |
+| **Amazon Rekognition** (+ **Amazon Textract**) | The same button while Bedrock is unavailable, in Mumbai: `DetectLabels` says what the object is, `DetectText` reads the brand, product name and size printed on its box, and the two are combined into a name like "Prestige Popular pressure cooker, 2 litre". Textract's `DetectDocumentText` runs alongside to read small print, once the account is cleared for it. The lister adds the price. |
 | **AWS Amplify Hosting** | Builds and serves the site from this repo, with the backend deployed in the same pipeline ([`amplify.yml`](amplify.yml)). |
 
 ```
@@ -45,8 +46,8 @@ Without AWS (no `amplify_outputs.json`), the app runs in local mode, with accoun
 ## What it does
 
 ### Gifts
-- **List a gift** with a photo, category, condition and an estimated value range. The value is shown for information only and never blocks a swap.
-- **Fill in from the photo:** one tap and Amazon Bedrock names the gift, picks its category and condition, and looks up its price in India and its weight online, with links to where it found them. You check it before listing.
+- **List a gift** with a photo, category, condition and an approximate price. The price is for information and sets the deposit; it never blocks a swap.
+- **The photo fills in the form:** as soon as a photo is added, AI on AWS names the gift and picks its category (and, with Bedrock, looks up its price in India and its weight). It fills only empty fields, never what you typed, and says which service did it and that it can make mistakes.
 - **Add a note for whoever gets it**, like "Never used, still in the box". It shows on the gift card.
 - **Give it away free:** anyone can ask for it, no swap needed.
 - **Browse** every listing, with search and category filters. Gifts in your city come first, and an *In your city* chip shows only those.
@@ -73,7 +74,7 @@ Agreed gifts are sent, not met for. The app books the courier itself, and every 
 <details>
 <summary>The nine steps, in full</summary>
 
-1. **Deposit (swaps):** each person pays a refundable deposit worth the gift they **receive** (its low value, capped at ₹10,000). Couriers can't hold one parcel back until the other is collected, so this is what makes you whole if someone gets your gift and never sends theirs. It comes back when the swap ends, even if it's called off; it's lost only for sending something that doesn't match the listing, or keeping the other gift without sending yours (a missed pickup's return trip can also take part of it, see step 5). Refunds take 5–7 working days, said up front.
+1. **Deposit (swaps):** each person pays a refundable deposit worth the gift they **receive** (its listed approximate price, capped at ₹10,000). Couriers can't hold one parcel back until the other is collected, so this is what makes you whole if someone gets your gift and never sends theirs. It comes back when the swap ends, even if it's called off; it's lost only for sending something that doesn't match the listing, or keeping the other gift without sending yours (a missed pickup's return trip can also take part of it, see step 5). Refunds take 5–7 working days, said up front.
 2. **Private address:** each receiver's address is saved to their own profile, which only they can read. The other person sees only the PIN code, which prices the parcel. Saved once, reused with one tap.
 3. **Book:** each sender uploads a **photo of the actual item being packed** (required), picks courier (Delhivery, India Post, Blue Dart), parcel size and a pickup slot, and sees the price up front (by size and by PIN district). **Both pickups are on the same day**, so the parcels travel together. **What couriers carry:** flammable, pressurised or alcohol items can't be posted; anything with a battery goes by road only (the air courier is removed); liquids only sealed. The app warns when shipping costs more than the gift is worth. **Who pays:** in a swap, each person pays to send their own gift; a free gift's receiver pays its shipping. If the courier re-weighs a parcel and charges extra, its sender pays that when the swap settles.
 4. **The lock:** nothing is picked up until both deposits are in and both pickups are booked and paid. Until then either person can cancel and get everything back.
@@ -158,7 +159,7 @@ tools/               image clean-up scripts for the art
 - **Two kinds of people.** Real accounts trade with each other for real (requests, offers, handover). Ananya, Rohan, Meera and the rest are a sample community so the app isn't empty: they "see" and answer your requests automatically, and they don't read your notes.
 - **The payment gateway is a stand-in.** The Razorpay calls are written (orders, payment check, capture, refunds) but run only with test keys, which need a Razorpay account with business details. Payouts to a UPI ID are recorded, not sent: sending them needs RazorpayX (or Razorpay Route) on a verified business account. A real launch also needs escrow rules for deposits, and strikes or bans for people who fail a handover, kept by a backend function so nobody can edit their own record.
 - **Matching is word-based for now:** whole words from your wants list, with plurals and a small list of related words ("kitchen" finds a pressure cooker, "clothes" finds a kurta).
-- **Bedrock access is pending on this AWS account.** The photo lookup is built and deployed, but Bedrock answers "Operation not allowed" for every model on this account (an account-level check AWS runs on new accounts), so until AWS lifts it the button says the lookup isn't switched on yet.
+- **Bedrock access is pending on this AWS account.** The photo lookup is built and deployed, but Bedrock answers "Operation not allowed" for every model on this account (an account-level check AWS runs on new accounts), so until AWS lifts it the same button uses Amazon Rekognition instead: it names the gift and its category, and you add the price yourself.
 - Cognito's built-in email sender allows about 50 emails a day. A real launch would move to Amazon SES.
 
 ## What's next

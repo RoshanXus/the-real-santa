@@ -56,3 +56,5 @@ backend.giftScout.resources.lambda.addToRolePolicy(new PolicyStatement({
 }));
 // The web grounding system tool (its exact resource name isn't published per region, so any).
 backend.giftScout.resources.lambda.addToRolePolicy(new PolicyStatement({ actions: ['bedrock:InvokeTool'], resources: ['*'] }));
+// Until Bedrock is allowed on this account, Amazon Rekognition names the gift in the photo instead.
+backend.giftScout.resources.lambda.addToRolePolicy(new PolicyStatement({ actions: ['rekognition:DetectLabels', 'rekognition:DetectText', 'textract:DetectDocumentText'], resources: ['*'] }));

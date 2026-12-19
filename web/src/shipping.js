@@ -94,9 +94,14 @@ export const DOOR_STEPS = ['Picked up', 'At the hub', 'In transit', 'Out for del
 // demo, so a whole swap can be watched.
 export const CHECK_MS = 2 * 60 * 1000;
 export const DEPOSIT_CAP = 10000;
-// Each person's deposit: the low end of the value of the gift they RECEIVE, capped. Couriers can't hold one parcel
+// A gift's approximate price. Listings now give one price; older ones gave a range, so take its middle (to ₹50).
+export const approx = (value) => {
+  const lo = Math.max(0, Number(value?.[0]) || 0), hi = Math.max(lo, Number(value?.[1]) || 0);
+  return hi > lo ? Math.round((lo + hi) / 2 / 50) * 50 : lo;
+};
+// Each person's deposit: the approximate price of the gift they RECEIVE, capped. Couriers can't hold one parcel
 // until the other is collected, so if you get theirs and never send yours, your deposit is what makes them whole.
-export const depositFor = (value) => Math.min(DEPOSIT_CAP, Math.max(0, Math.round(value?.[0] ?? 0)));
+export const depositFor = (value) => Math.min(DEPOSIT_CAP, Math.round(approx(value)));
 
 // What couriers won't carry, or carry only by road. Matched on the gift's title and category.
 const BLOCKED = /\b(perfumes?|deo|deodorants?|aerosols?|sprays?|lighters?|matchbox(es)?|fireworks?|firecrackers?|crackers|alcohol|wine|whisk(e)?y|beer|vodka|rum|gin|gas|cylinders?|acid|nail polish|paints?)\b/i;

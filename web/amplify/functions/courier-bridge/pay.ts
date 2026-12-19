@@ -21,7 +21,7 @@ async function bill(a: any, side: Side, field: string) {
     if (legs.length < 2) fail('Deposits are for swaps.');
     // Worth the gift you RECEIVE: if you got theirs and never sent yours, this is what makes them whole.
     const { data: g } = await client.models.Gift.get({ id: side === 'owner' ? a.offerId : a.giftId });
-    return { rec: rec ?? {}, amount: depositFor([g?.valueLo ?? 0]) as number, label: 'Refundable deposit' };
+    return { rec: rec ?? {}, amount: depositFor([g?.valueLo ?? 0, g?.valueHi ?? 0]) as number, label: 'Refundable deposit' };
   }
   const m = SHIP.exec(field);
   if (!m || !rec) fail('Nothing to pay there.');
