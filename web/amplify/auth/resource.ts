@@ -1,4 +1,5 @@
 import { defineAuth, secret } from '@aws-amplify/backend';
+import { body, subject } from './email';
 
 // Email + password, confirmed with a 6-digit code Cognito emails out, plus "Continue with Google".
 // shortcut: Cognito's built-in email sender (about 50 emails a day); move to Amazon SES before real launch.
@@ -9,7 +10,8 @@ const urls = ['http://localhost:5173/', 'https://main.d36xtlg4z8wfey.amplifyapp.
 
 export const auth = defineAuth({
   loginWith: {
-    email: true,
+    // The code email: branded HTML (see ./email.ts). Cognito puts the code where {####} is.
+    email: { verificationEmailStyle: 'CODE', verificationEmailSubject: subject, verificationEmailBody: (createCode) => body(createCode()) },
     externalProviders: {
       google: {
         clientId: secret('GOOGLE_CLIENT_ID'),

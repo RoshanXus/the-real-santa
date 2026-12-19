@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { GetFunctionUrlConfigCommand, InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
+import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 // @ts-ignore -- plain JS shared with the app
 import { journey } from '../../../src/shipping.js';
 import { loadSecret, makePickupId, STATUSES, verify, type CourierEvent } from '../courier-shared';
@@ -47,7 +48,8 @@ async function orderReturns(askId: string) {
 
 let callbackUrl: string | undefined;
 const callback = async () => {
-  callbackUrl ??= (await lambda.send(new GetFunctionUrlConfigCommand({ FunctionName: process.env.AWS_LAMBDA_FUNCTION_NAME }))).FunctionUrl;
+  // The API Gateway address the courier reports to (see backend.ts), read once per function instance.
+  callbackUrl ??= (await new SSMClient({}).send(new GetParameterCommand({ Name: process.env.WEBHOOK_PARAM }))).Parameter?.Value;
   return callbackUrl ?? '';
 };
 
@@ -173,6 +175,7 @@ async function demoReport(askId: string, kind: string, reason: string | null | u
 // invoke this function directly; the apps can't reach it (AppSync calls always name a mutation).
 async function admin(event: any) {
   if (event.admin === 'getAsk') return (await client.models.Ask.get({ id: event.askId })).data;
+  if (event.admin === 'webhookUrl') return callback(); // where bookings tell the courier to report
   if (event.admin !== 'deleteAsk') return { error: 'Unknown admin action' };
   const { data: a } = await client.models.Ask.get({ id: event.askId });
   if (!a) return { deleted: false };
@@ -184,13 +187,19 @@ async function admin(event: any) {
 
 // Each parcel's steps in order. A report for a step the parcel has already passed (a late or repeated delivery of
 // an older report) changes nothing.
+const REPLAY_MS = 60 * 60 * 1000;
+const MAX_CHARGE = 2000; // a re-weigh surcharge above this is a mistake, not a parcel
 const RANK: Record<string, number> = Object.fromEntries([...STATUSES, 'delivered'].map((s, i) => [s, i]));
 
 async function webhook(event: any) {
   const reply = (statusCode: number, body: object) => ({ statusCode, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const body = event.isBase64Encoded ? Buffer.from(event.body ?? '', 'base64').toString() : event.body ?? '';
   if (!verify(secret, body, event.headers?.['x-courier-signature'])) return reply(401, { error: 'Bad signature' });
-  const e: CourierEvent = JSON.parse(body);
+  let e: CourierEvent;
+  try { e = JSON.parse(body); } catch { return reply(400, { error: 'Bad body' }); }
+  // A signed report is only good for an hour: an old one captured and sent again is turned away. (Repeats inside the
+  // hour change nothing either: each step counts once.)
+  if (!(Math.abs(Date.now() - Date.parse(e.at)) < REPLAY_MS)) return reply(400, { error: 'Report too old' });
   let answer = { statusCode: 200, body: { stop: false } as object };
   try {
     await change(e.ref, (a) => {
@@ -209,7 +218,7 @@ async function webhook(event: any) {
       // The courier re-weighed the parcel and charged extra: the sender pays it when the swap settles.
       if (e.status === 'reweighed') {
         const charge = Math.round(Number(e.charge));
-        if (has('reweighed') || !(charge > 0)) { ok(false); return null; }
+        if (has('reweighed') || !(charge > 0) || charge > MAX_CHARGE) { ok(false); return null; }
         ok(false);
         return { courier: JSON.stringify(add({ charge })) };
       }

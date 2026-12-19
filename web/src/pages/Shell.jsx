@@ -5,7 +5,9 @@ import { gsap, ScrollTrigger, useGSAP, useLenis } from '../motion';
 
 // The frame the two guide pages share: the site's nav and snow, a thin bar that fills as you read, and a footer
 // with the help address. The pages are plain links (/how.html, /faq.html), so they work without the app loaded.
-export const EMAIL = 'boraroshanraj@gmail.com';
+export { EMAIL } from './faq-data';
+import { EMAIL } from './faq-data';
+import SantaChat from '../SantaChat';
 
 export default function Shell({ page, children }) {
   const bar = useRef(null);
@@ -33,6 +35,7 @@ export default function Shell({ page, children }) {
         <span ref={bar} className="read-bar" aria-hidden="true" />
       </nav>
       <main className="page">{children}</main>
+      <SantaChat />
       <footer className="footer">
         <div className="wrap footer-inner">
           <span className="logo">The Real Santa</span>

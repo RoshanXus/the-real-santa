@@ -43,6 +43,7 @@ const SECTIONS = [
   ['Where it’s kept', [
     'Everything is stored on Amazon Web Services (AWS) in Mumbai, India: accounts in Amazon Cognito, swaps and profiles in Amazon DynamoDB, photos in Amazon S3. Data is sent over HTTPS.',
     'When you add a photo to list a gift, it is sent to Amazon Bedrock in the US, or Amazon Rekognition in Mumbai, to name the gift and look up its price. It isn’t stored there or used to train models.',
+    'Questions you ask Chat with Santa go to Amazon Bedrock in the US to write the answer. They aren’t stored or used to train models.',
     'Your browser keeps your login session so you stay signed in. We use no advertising or tracking cookies. The site loads its fonts from Google Fonts.',
   ]],
   ['How long we keep it', [

@@ -27,12 +27,14 @@ Everything runs on AWS in **Mumbai (ap-south-1)**. The site is hosted on **AWS A
 | **Amazon Cognito** | Sign-up and login: email + password with emailed confirmation codes, Google as an identity provider, password reset. |
 | **AWS AppSync** (GraphQL) | The API the app reads and writes through, and its real-time subscriptions: requests, offers and handover steps reach the other person live. |
 | **Amazon DynamoDB** | Three tables. `UserState` (profile, wants, sample-community requests): owner-only. `Gift` (listings, with the owner's name and city, and the photo's S3 path): only the owner writes, every logged-in user reads. `Ask` (a request between two real users, with its swap offer and handover: addresses, proof, tracking, checks): readable and writable by exactly those two people. |
-| **AWS Lambda** | The swap server and courier bridge: every change to a swap goes through it as an AppSync mutation (checked, then written conditionally on the swap's revision). It books pickups with access to the private addresses, and receives the courier's signed webhook on its function URL, writing each update through AppSync so it reaches both people live. A second function stands in for the courier company. |
+| **AWS Lambda** | The swap server and courier bridge: every change to a swap goes through it as an AppSync mutation (checked, then written conditionally on the swap's revision). It books pickups with access to the private addresses, and receives the courier's signed webhook through API Gateway, writing each update through AppSync so it reaches both people live. A second function stands in for the courier company. |
+| **Amazon API Gateway** | An HTTP API (`POST /courier`) in front of the courier webhook, rate-limited (10 requests a second, bursts of 20), so nobody can flood the swap server. Reports are signed and only good for an hour. Its address reaches the bridge through **SSM Parameter Store**. |
 | **AWS Secrets Manager** | The secret the courier and our server sign every message with: generated once, never seen by anyone, kept across deploys. |
 | **Amazon EventBridge** | A 5-minute schedule that books any paid-up swap whose courier booking failed, checks the payment gateway for payments made just before a tab was closed, and sends refunds that are due, so nothing waits for someone to reopen the app. |
+| **Amazon CloudWatch + Amazon SQS** | Error alarms on the swap server and the photo lookup; a dead-letter queue keeps any 5-minute sweep EventBridge couldn't deliver. |
 | **Amazon S3** (Amplify Storage) | Gift photos and packing (proof-of-dispatch) photos, under `gifts/<your identity id>/`. Only you can upload or delete yours; logged-in users can view them through short-lived signed links. |
-| **Amazon Bedrock** | The photo lookup on the List a gift form, which runs as soon as a photo is added: Amazon Nova 2 Lite names the gift, its category and condition from the photo, then searches the web with Nova web grounding for its price in India and its weight, citing the pages it used. The weight picks the parcel size when it's sent. Called in us-east-1, where web grounding runs; the photo is sent, not stored. |
-| **Amazon Rekognition** (+ **Amazon Textract**) | The same button while Bedrock is unavailable, in Mumbai: `DetectLabels` says what the object is, `DetectText` reads the brand, product name and size printed on its box, and the two are combined into a name like "Prestige Popular pressure cooker, 2 litre". Textract's `DetectDocumentText` runs alongside to read small print, once the account is cleared for it. The lister adds the price. |
+| **Amazon Bedrock** | The photo lookup on the List a gift form, which runs as soon as a photo is added: Amazon Nova 2 Lite names the gift, its category and condition from the photo, then searches the web with Nova web grounding for its price in India and its weight, citing the pages it used. The weight picks the parcel size when it's sent. Called in us-east-1, where web grounding runs; the photo is sent, not stored. Also writes **Chat with Santa**'s answers (see below). |
+| **Amazon Rekognition** (+ **Amazon Textract**) | The same button while Bedrock is unavailable, in Mumbai: `DetectLabels` says what the object is, `DetectText` reads the brand, product name and size printed on its box, and the two are combined into a name like "Prestige Popular pressure cooker, 2 litre". Textract's `DetectDocumentText` runs alongside to read small print, once the account is cleared for it. The lister adds the price. `DetectModerationLabels` checks every photo and refuses unsafe ones. |
 | **AWS Amplify Hosting** | Builds and serves the site from this repo, with the backend deployed in the same pipeline ([`amplify.yml`](amplify.yml)). |
 
 ```
@@ -64,6 +66,7 @@ Without AWS (no `amplify_outputs.json`), the app runs in local mode, with accoun
 - **Live alerts:** each side gets a pop-up the moment the other acts, plus a count on the Account tab for anything waiting on you.
 
 ### Guide pages
+- **Chat with Santa:** a floating button with Santa's face on every page opens a chat with a small **RAG agent** (`santa-help` Lambda). It retrieves the FAQ answers and swap steps that match the question (BM25 with synonyms), then has Amazon Nova 2 Lite on Bedrock write a short answer from only those, citing them. Anyone can ask, signed in or not (Cognito guest identities), a few questions a minute each. Until Bedrock is allowed on this account it returns the best-matching FAQ answer word for word, with its source.
 - **How it works** (`/how.html`): the swap, the money and the refunds in five pictures, plus a "What if something goes wrong?" picker that shows what you pay and get back in each case.
 - **FAQ** (`/faq.html`): 28 short answers with search and topics.
 - **Privacy** (`/privacy.html`): what is collected, who sees it, and how to delete it.
@@ -134,7 +137,7 @@ npm run dev
 
 For Google login, the OAuth client's redirect URI is `https://<oauth domain from amplify_outputs.json>/oauth2/idpresponse`.
 
-Tests for the matching and refund logic: `npm test`.
+Tests: `npm test` runs 52, covering the matching and refund rules, the courier's signatures and forged pickup IDs, the photo lookup's guards, the box-text naming (recorded cases from real photos) and Chat with Santa's retrieval. `npm run check` adds the backend type-check, and every Amplify build runs it before deploying: a failing test stops the deploy.
 
 ## Project layout
 

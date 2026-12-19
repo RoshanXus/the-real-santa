@@ -1,6 +1,6 @@
 # Amplify Hosting build for The Real Santa. The app lives in web/ (a monorepo app root).
 # Backend: deploys this branch's own Amplify Gen 2 stack (Cognito, AppSync + DynamoDB, S3, the courier Lambdas)
-# and writes amplify_outputs.json. Frontend: builds the three pages (index, how, faq) with Vite.
+# and writes amplify_outputs.json, after the type-check and tests pass. Frontend: builds the pages with Vite.
 # Node 22: Vite 8 needs Node 20.19 or newer, newer than the build image's default.
 version: 1
 applications:
@@ -11,6 +11,8 @@ applications:
           commands:
             - nvm install 22 && nvm use 22
             - npm ci --cache .npm --prefer-offline
+            # Type-check the backend and run every test (app rules and server checks) first: a failure stops the deploy.
+            - npm run check
             - npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID
     frontend:
       phases:

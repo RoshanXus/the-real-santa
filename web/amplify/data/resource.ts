@@ -1,6 +1,7 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
 import { courierBridge } from '../functions/courier-bridge/resource';
 import { giftScout } from '../functions/gift-scout/resource';
+import { santaHelp } from '../functions/santa-help/resource';
 
 // You write only your own rows. Gifts are readable by every logged-in user (that's the market);
 // a request is shared by exactly two people: the one asking and the gift's owner.
@@ -177,6 +178,15 @@ const schema = a.schema({
     .returns(a.string())
     .authorization((allow) => [allow.authenticated()])
     .handler(a.handler.function(giftScout)),
+
+  // "Ask Santa" on the FAQ page: a RAG agent over the FAQ and swap steps. Open to visitors who aren't signed in.
+  // Returns JSON { answer, sources: [{ id, q }], mode: 'ai' | 'search' | 'none' }.
+  askSanta: a
+    .query()
+    .arguments({ question: a.string().required() })
+    .returns(a.string())
+    .authorization((allow) => [allow.guest(), allow.authenticated('identityPool'), allow.authenticated()])
+    .handler(a.handler.function(santaHelp)),
 }).authorization((allow) => [allow.resource(courierBridge)]); // the bridge reads and writes requests and profiles
 
 export type Schema = ClientSchema<typeof schema>;

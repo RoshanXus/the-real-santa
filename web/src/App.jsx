@@ -14,6 +14,7 @@ import MoneyGuide, { openGuide } from './MoneyGuide';
 import MockCheckout from './MockCheckout';
 import Snow from './Snow';
 import Santa from './Santa';
+import SantaChat from './SantaChat';
 import {
   addGift, auth, authError, bookCourier, cloud, deleteAsk, demoReport, describeGift, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, saveState, sendAsk, setTaken,
   updateAsk, saveAddress, watchAsks,
@@ -592,6 +593,7 @@ export default function App() {
 
       {asking && <AskDialog item={asking.item} onSend={(note) => asking.send(asking.item, note)} onClose={() => setAsking(null)} />}
       {toast && <Toast key={toast.id} text={toast.text} onDone={() => setToast(null)} />}
+      <SantaChat />
       <footer className="footer">
         <div className="wrap footer-inner">
           <span className="logo">The Real Santa</span>
@@ -787,7 +789,10 @@ function ListGift({ onAdd }) {
     if (!file?.type.startsWith('image/')) return setError('Choose an image file.');
     try {
       const small = await shrink(file);
-      const big = await shrink(file, 1280); // sharper copy only for the lookup: small print on a box needs it
+      // A sharper copy only for the lookup (small print on a box needs it), kept under what AppSync accepts.
+      let big = await shrink(file, 1280);
+      if (big.length > 950_000) big = await shrink(file, 1024);
+      if (big.length > 950_000) big = small;
       setPhoto(small);
       setError('');
       if (cloud) lookUp(big); // straight away: the form fills itself in while the person looks at the photo
@@ -823,7 +828,10 @@ function ListGift({ onAdd }) {
       // What it filled in from an earlier photo is wrong for this one: clear it (what the person typed stays).
       setForm((f) => { const next = { ...f }; for (const k of filled.current) next[k] = blank[k]; return next; });
       filled.current.clear();
-      setScout({ busy: false, found: null, error: "Couldn't read this photo. Fill it in yourself." });
+      const said = (err?.message ?? '').replace(/^.*?(This photo can't|Too many photos|That photo is too big|That file is not)/, '$1');
+      const refused = /^This photo can't/.test(said);
+      if (refused) setPhoto(null); // an unsafe photo can't be listed
+      setScout({ busy: false, found: null, error: /^(This photo can't|Too many photos|That photo is too big|That file is not)/.test(said) ? said : "Couldn't read this photo. Fill it in yourself." });
     }
   }
   function submit(e) {

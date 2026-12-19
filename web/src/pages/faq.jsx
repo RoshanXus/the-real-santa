@@ -2,7 +2,8 @@ import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChevronDown, Coins, Gift, RotateCcw, Search, ShieldCheck, UserRound, X } from 'lucide-react';
 import { gsap, reducedMotion, ScrollTrigger, useGSAP } from '../motion';
-import Shell, { EMAIL, MailCard, usePop } from './Shell';
+import Shell, { MailCard, usePop } from './Shell';
+import { EMAIL, QA } from './faq-data';
 import '../styles.css';
 import './pages.css';
 
@@ -17,36 +18,6 @@ const TOPICS = [
   ['account', 'Account', UserRound],
 ];
 
-const QA = [
-  ['gifts', 'what', 'What is The Real Santa?', 'A place to swap gifts you won’t use for ones you will. We match people by who will use a gift, not by its price.'],
-  ['gifts', 'ask', 'How do I ask for a gift?', 'Tap “I want this”. The owner can offer a swap, give it free, or say no. Their answer shows in your Account.'],
-  ['gifts', 'twice', 'Can I ask for the same gift twice?', 'No, just one request per gift. Tap “Asked” on the gift to cancel it.'],
-  ['gifts', 'photo', 'Why did the form fill itself in?', 'When you add a photo, AI on AWS reads it and fills in the name and category. It can make mistakes: check each field and change anything.'],
-  ['gifts', 'free', 'Can I give a gift away for free?', 'Yes. Mark it as free when you list it. The person who gets it pays the courier.'],
-  ['gifts', 'banned', 'What can’t I send?', 'Couriers won’t carry perfume, sprays, lighters, fireworks, gas or alcohol. Gadgets with batteries go by road. Liquids go only if sealed.'],
-  ['gifts', 'digital', 'Can I swap gift cards or codes?', 'Not for now. A code can’t be checked before it’s used, so we can’t keep that swap safe.'],
-  ['money', 'deposit', 'What is a deposit?', 'A promise in money. In a swap, each of you pays one before the gifts travel. It’s worth the gift you get, and never more than ₹10,000.'],
-  ['money', 'fee', 'Is the deposit a fee?', 'No. If the swap goes well, it all comes back to you.'],
-  ['money', 'freedeposit', 'Do free gifts need a deposit?', 'No. Only swaps have deposits. For a free gift you only pay the courier.'],
-  ['money', 'shipping', 'Who pays the courier?', 'In a swap, each of you pays to send your own gift. For a free gift, the person getting it pays. You see the price (₹59 to ₹399) before you pay.'],
-  ['money', 'how', 'How do I pay?', 'By UPI, card or netbanking, through Razorpay. In this demo the checkout is pretend: no real money moves.'],
-  ['money', 'card', 'Do you see my card number?', 'No. You type it into the payment company’s own window. We never see it or keep it.'],
-  ['money', 'extra', 'Can there be an extra charge?', 'If your parcel weighs more than the size you picked, the extra comes out of your refund.'],
-  ['refunds', 'when', 'When do I get my deposit back?', 'When the swap ends: you both tap “It matches”, or 48 hours pass with no problem. If a parcel had to go back, it waits until it’s home. Banks then take 5–7 working days.'],
-  ['refunds', 'where', 'Where does my money go back to?', 'To the same card or UPI you paid with. Money from the other person’s deposit goes to your UPI ID.'],
-  ['refunds', 'cancel', 'What if we cancel before pickup?', 'Everything comes back: your deposit and your courier money.'],
-  ['refunds', 'wrong', 'What if I get the wrong thing, or it’s broken?', 'Tap “Report a problem” within 48 hours. Both parcels go back. Their deposit pays for the trips, and you get the rest.'],
-  ['refunds', 'kept', 'What if they keep my gift and send nothing?', 'Their deposit is paid to you. It’s worth your gift’s listed price, up to ₹10,000.'],
-  ['refunds', 'missed', 'What if the courier can’t pick up a parcel?', 'The swap is off and any collected parcel comes home. If your pickup was missed, that return trip comes out of your courier money, and your deposit if that’s not enough.'],
-  ['refunds', 'lost', 'What if the courier loses or breaks a parcel?', `Write to ${EMAIL} before you tap anything. Couriers are responsible for parcels they lose or break, and both deposits wait until it’s sorted.`],
-  ['refunds', 'both', 'What if we both say there’s a problem?', 'The deposits wait, and nobody is paid, until we’ve looked into it.'],
-  ['safety', 'address', 'Who sees my address?', 'Only the courier. The other person sees just your PIN code.'],
-  ['safety', 'cheat', 'How do you stop cheaters?', 'Deposits, one courier collecting both gifts the same day, a packing photo of each gift, and our server checking every step.'],
-  ['safety', 'fake', 'Can someone pretend they paid?', 'No. Our server asks the payment company itself whether the money arrived. A screenshot doesn’t count.'],
-  ['safety', 'check', 'Why 48 hours?', 'Time to open the parcel and check it. Report nothing and it counts as OK. (2 minutes in this demo.)'],
-  ['account', 'signup', 'How do I sign up?', 'With email or Google. Then add your name and city, so nearby gifts show first.'],
-  ['account', 'remove', 'How do I remove a request?', 'Tap its × in your Account while it’s waiting for an answer.'],
-].map(([topic, id, q, a]) => ({ topic, id, q, a }));
 
 // The search words, marked where they appear.
 function Marked({ text, words }) {

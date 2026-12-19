@@ -43,5 +43,5 @@ export const brandOf = (text: string) => {
   const k = key(text);
   const hit = BRAND_KEYS.find(([b]) => b === k);
   if (!hit) return undefined;
-  return hit[0].length > 2 || text.trim().toUpperCase() === hit[1].toUpperCase() ? hit[1] : undefined;
+  return hit[0].length > 2 || text.trim() === hit[1] ? hit[1] : undefined;
 };
