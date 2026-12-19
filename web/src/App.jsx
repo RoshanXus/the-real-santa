@@ -379,10 +379,19 @@ export default function App() {
     take.forEach((i) => setTaken(i.id).catch((e) => setSyncError(`Couldn't take "${i.title}" off the market: ${e.message}`)));
     release.forEach((i) => setTaken(i.id, false).catch((e) => setSyncError(`Couldn't put "${i.title}" back on the market: ${e.message}`)));
   }, [asks, me, mine]);
-  const askReal = (item, note) => sendAsk({
-    giftId: item.id, giftTitle: item.title, giftOwner: item.ownerId, ownerName: item.person.name,
-    askerName: account?.name ?? null, askerCity: account?.city ?? null, note, giftKind: item.kind ?? 'physical',
-  }).catch((e) => setSyncError(`Your request didn't send: ${e.message}`));
+  // Asks on their way: the card says "Asked" at once, not when the live update arrives a moment (or, when live
+  // updates are down, 15 s) later. Before this, a second tap in that gap sent a second request for the same gift.
+  const [sending, setSending] = useState(() => new Set());
+  const askReal = (item, note) => {
+    setSending((s) => new Set(s).add(item.id));
+    return sendAsk({
+      giftId: item.id, giftTitle: item.title, giftOwner: item.ownerId, ownerName: item.person.name,
+      askerName: account?.name ?? null, askerCity: account?.city ?? null, note, giftKind: item.kind ?? 'physical',
+    }).catch((e) => {
+      setSending((s) => { const n = new Set(s); n.delete(item.id); return n; });
+      setSyncError(`Your request didn't send: ${e.message}`);
+    });
+  };
   const answer = (a, fields, text) => updateAsk(a.id, fields)
     .then(() => { setSyncError(''); if (text) say(text); return true; }) // a retry that works clears the last failure
     .catch((e) => { setSyncError(`That didn't go through: ${e.message}`); return false; });
@@ -393,6 +402,10 @@ export default function App() {
   const savePlace = (p) => { setPlace(p); return saveAddress(stateId, p).catch((e) => setSyncError(`Address not saved: ${e.message}`)); };
   const dropAsk = (a) => deleteAsk(a.id).catch((e) => setSyncError(`Couldn't remove that request: ${e.message}`));
   const myAsks = new Map(asks.filter((a) => a.asker === me).map((a) => [a.giftId, a]));
+  // Once a sent ask shows up in the list, the list speaks for it.
+  useEffect(() => {
+    if ([...sending].some((id) => myAsks.has(id))) setSending((s) => new Set([...s].filter((id) => !myAsks.has(id))));
+  }, [asks]);
   // Waiting on you: people asking for your gifts, and swaps offered to you.
   const inbox = asks.filter((a) => (a.giftOwner === me ? ['sent', 'seen', 'rejected'].includes(a.status) : a.status === 'proposed')
     || handoverTodo(a, me)).length;
@@ -456,11 +469,11 @@ export default function App() {
     const pending = JSON.parse(sessionStorage.getItem('regift.pending') ?? 'null');
     sessionStorage.removeItem('regift.pending');
     const item = pending && itemById[pending.id];
-    const already = item && (item.real ? myAsks.has(item.id) : requests[item.id]);
+    const already = item && (item.real ? myAsks.has(item.id) || sending.has(item.id) : requests[item.id]);
     if (item && !already) setTimeout(() => setAsking({ item, send: item.real ? askReal : pending.kind === 'want' ? want : request }), 900);
   }, [signedUp]);
   const card = {
-    wants, requests, swapFor, me: people[0], onSwap: showSwap, asked: myAsks, unask: dropAsk,
+    wants, requests, swapFor, me: people[0], onSwap: showSwap, asked: myAsks, sending, unask: dropAsk,
     req: { request: askFor('request'), want: askFor('want'), cancelRequest, dropWant },
   };
 
@@ -590,7 +603,11 @@ export default function App() {
         <div className="wrap footer-inner">
           <span className="logo">The Real Santa</span>
           <span>Gifts from real accounts show first. The ten sample people are demo data.</span>
-          <button type="button" className="link-btn" onClick={openGuide}>How your money works</button>
+          <span className="footer-links">
+            <a href="/how.html">How it works</a>
+            <a href="/faq.html">FAQ</a>
+            <button type="button" className="link-btn" onClick={openGuide}>Money in 1 minute</button>
+          </span>
         </div>
       </footer>
       <MoneyGuide />
@@ -1824,11 +1841,12 @@ function GiftCard({ it, card }) {
   let button;
   if (it.real) {
     // A real person's gift: the request goes to them, and its progress shows in your Account.
-    const a = card.asked.get(it.id);
+    // Just sent: "Asked" at once, and locked until the server's copy arrives (it can't be cancelled before then).
+    const a = card.asked.get(it.id) ?? (card.sending.has(it.id) ? { status: 'sending' } : null);
     const open = a && (a.status === 'sent' || a.status === 'seen');
     button = (
       <button className={`btn wide want ${a ? 'is-wanted' : 'primary'}`} disabled={a && !open}
-        title={a && !open ? 'They answered: see your Account' : undefined}
+        title={a?.status === 'sending' ? 'Sending…' : a && !open ? 'They answered: see your Account' : undefined}
         onClick={() => (a ? card.unask(a) : it.giveaway ? req.request(it) : req.want(it))}>
         <span key={a ? 'on' : 'off'} className="btn-label">
           {a ? <><Check size={16} className="tick" /> Asked</> : it.giveaway ? 'Ask for it' : 'I want this'}

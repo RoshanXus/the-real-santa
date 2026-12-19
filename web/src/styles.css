@@ -401,6 +401,8 @@ button.pill:hover { filter: brightness(0.96); }
 .footer { margin-top: 96px; background: var(--ink); color: var(--footer-text); padding: 40px 0; border-top: 1px solid var(--sindoor); font-size: 14px; }
 .footer-inner { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .footer .logo { color: var(--paper); font-size: 22px; }
+.footer-links { display: flex; gap: 16px; align-items: center; }
+.footer-links a, .footer .link-btn { color: var(--paper); }
 
 /* Tablet */
 @media (max-width: 1023px) {

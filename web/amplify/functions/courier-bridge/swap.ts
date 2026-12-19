@@ -16,12 +16,22 @@ export async function askFor(giftId: string, note: string | null | undefined, su
   if (subOf(owner) === sub) fail("That's your own gift.");
   const me = await profileOf(sub);
   if (!me?.owner) fail('Your profile is not set up yet. Reload and try again.');
+  // One request per person per gift. The id is made from both, so a double tap (or a second tab, or the dialog
+  // reopening after login before your requests have loaded) can't create a second one: DynamoDB refuses an id that
+  // already exists, and we hand back the request you already have.
+  const id = `${giftId}.${sub}`;
+  const { data: had } = await client.models.Ask.get({ id });
+  if (had) return had.id;
   const { data, errors } = await client.models.Ask.create({
-    giftId, giftTitle: g!.title, giftOwner: owner!, ownerName: g!.ownerName, giftKind: g!.kind ?? 'physical',
+    id, giftId, giftTitle: g!.title, giftOwner: owner!, ownerName: g!.ownerName, giftKind: g!.kind ?? 'physical',
     asker: me.owner, askerName: me.name ?? null, askerCity: me.city ?? null, note: clip(note, 300) || null,
     status: 'sent', parties: [me.owner, owner!], rev: 0,
   } as any);
-  if (errors?.length) fail(errors[0].message);
+  if (errors?.length) {
+    // Two taps at once: both passed the check above, DynamoDB let only one in. Same answer for both.
+    if (/conditional/i.test(errors[0].message) && (await client.models.Ask.get({ id })).data) return id;
+    fail(errors[0].message);
+  }
   return data?.id ?? null;
 }
 

@@ -165,7 +165,7 @@ export default function MoneyGuide() {
               <button key={x.id} type="button" role="radio" aria-checked={x.id === pick} className="mg-chip" onClick={(e) => { setPick(x.id); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }}>{x.label}</button>
             ))}
           </div>
-          <p className="mg-say">{c.say}</p>
+          <p className="mg-say">{c.say} <a href="/how.html#what-if">See it in pictures</a></p>
           <div className="mg-sides">
             <Side who="You" lines={settle(EXAMPLE, LEGS, 'owner', c.j)} />
             <Side who="Them (as they see it)" lines={settle(EXAMPLE, LEGS, 'asker', c.j)} />

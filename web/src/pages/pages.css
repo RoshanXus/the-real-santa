@@ -1,0 +1,218 @@
+/* "How it works" and the FAQ: the site's papers and type (styles.css), set out as two plain reading pages. */
+
+body:has(.page) { padding-bottom: 0; } /* no bottom tab bar on these pages */
+.page { padding-bottom: 24px; }
+.page h2 { margin: 0 0 16px; font-size: clamp(32px, 4.4vw, 48px); }
+
+/* Nav: logo, two page links, and the way back to the app. A thin bar under it fills as you read. */
+.page-nav .nav-inner { gap: 12px; }
+.page-links { display: flex; align-items: center; gap: 4px; }
+.page-links > a:not(.btn) {
+  height: 40px; padding: 0 14px; display: inline-flex; align-items: center; border-radius: 999px;
+  color: var(--ink-soft); font-weight: 600; font-size: 15px; text-decoration: none; transition: background 0.2s, color 0.2s;
+}
+.page-links > a:not(.btn):hover { background: var(--kraft); color: var(--ink); }
+.page-links > a[aria-current='page'] { background: var(--ink); color: var(--card); }
+.page-links .btn { margin-left: 8px; text-decoration: none; }
+.read-bar { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: var(--sindoor); transform-origin: 0 50%; transform: scaleX(0); }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.btn { gap: 8px; }
+
+.footer-mail, .footer-links a { color: var(--paper); }
+.footer-links { display: flex; gap: 16px; }
+
+/* Hero: one screen, words on the left, Santa with three promises floating round him on the right. */
+.how-hero {
+  display: grid; grid-template-columns: 1.1fr 0.9fr; align-items: center; gap: 24px;
+  min-height: min(720px, calc(100svh - 72px)); padding-top: 32px; padding-bottom: 32px;
+}
+.how-title, .faq-title { font-size: clamp(52px, 7.4vw, 112px); font-weight: 600; line-height: 0.95; letter-spacing: -0.035em; margin-bottom: 20px; }
+.how-title .ln, .faq-title .ln { display: block; overflow: hidden; padding-right: 0.12em; padding-bottom: 0.04em; }
+.how-title .ln > *, .faq-title .ln > * { display: inline-block; }
+.how-title em, .faq-title em { color: var(--sindoor); font-variation-settings: 'SOFT' 100, 'WONK' 1; }
+.how-lead { font-size: 20px; color: var(--ink-soft); max-width: 34ch; margin-bottom: 28px; }
+.how-lead a { color: var(--pine); }
+.how-art { position: relative; display: grid; place-items: center; min-height: 420px; }
+.how-art::before { content: ''; position: absolute; width: min(420px, 90%); aspect-ratio: 1; border-radius: 50%; background: var(--kraft); }
+.how-santa { position: relative; width: min(380px, 80%); height: auto; filter: drop-shadow(0 18px 24px rgba(30, 42, 34, 0.18)); }
+.trust-chip {
+  position: absolute; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--line); box-shadow: var(--lift); font-weight: 600; font-size: 15px; white-space: nowrap;
+}
+.trust-chip svg { color: var(--pine); }
+.trust-chip.c1 { top: 10%; left: 0; }
+.trust-chip.c2 { top: 46%; right: -8px; }
+.trust-chip.c3 { bottom: 8%; left: 6%; }
+
+/* The scroll story: steps on the left, a picture that sticks on the right and acts out the step in view. */
+.story { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding-top: 24px; }
+.story-stage { grid-column: 2; grid-row: 1; position: sticky; top: calc(50vh - 200px); align-self: start; display: grid; gap: 16px; justify-items: center; }
+.stage-card {
+  position: relative; width: 100%; max-width: 540px; aspect-ratio: 4 / 3; background: var(--card);
+  border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--lift); overflow: hidden;
+}
+.stage-scene { position: absolute; inset: 0; padding: 20px; opacity: 0; transform: scale(0.96); transition: opacity 0.4s ease, transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.stage-scene.is-on { opacity: 1; transform: none; }
+.stage-scene svg { width: 100%; height: 100%; overflow: visible; font-family: var(--sans); }
+.stage-dots { display: flex; gap: 10px; }
+.stage-dots li { width: 10px; height: 10px; border-radius: 999px; background: var(--kraft); transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.35s; }
+.stage-dots li[aria-current='step'] { width: 32px; background: var(--pine); }
+.story-steps { grid-column: 1; grid-row: 1; }
+.story-step { min-height: 78vh; display: flex; flex-direction: column; justify-content: center; max-width: 480px; opacity: 0.35; transition: opacity 0.4s; }
+.story-step.is-on { opacity: 1; }
+.story-step:first-child { min-height: 60vh; }
+.step-num {
+  width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 16px;
+  background: var(--sindoor); color: var(--card); font-family: var(--display); font-size: 24px; font-weight: 600;
+}
+.step-text { font-size: 22px; line-height: 1.4; margin-bottom: 12px; }
+.step-small { color: var(--ink-soft); font-size: 15px; max-width: 42ch; }
+
+/* What if: pick a story on the left, see what happens and the money on the right. */
+.whatif { padding-top: var(--section); }
+.section-lead { font-size: 18px; color: var(--ink-soft); margin-bottom: 28px; }
+.whatif-grid { display: grid; grid-template-columns: minmax(260px, 0.8fr) 1.2fr; gap: 24px; align-items: start; }
+.case-list { display: grid; gap: 10px; }
+.case-tile {
+  display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 12px 18px; text-align: left; cursor: pointer;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); font-weight: 600; font-size: 16px;
+  transition: background 0.2s, border-color 0.2s, transform 0.2s;
+}
+.case-tile svg { flex: none; color: var(--pine); }
+.case-tile:hover { background: var(--kraft); transform: translateX(4px); }
+.case-tile[aria-checked='true'] { background: var(--pine); border-color: var(--pine); color: var(--card); }
+.case-tile[aria-checked='true'] svg { color: var(--marigold); }
+.case-result { display: grid; gap: 22px; padding: 28px; }
+.tale { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; counter-reset: tale; }
+.tale li { display: grid; justify-items: center; gap: 10px; text-align: center; font-weight: 600; font-size: 15px; position: relative; }
+.tale li + li::before { content: ''; position: absolute; top: 28px; right: calc(50% + 34px); width: calc(100% - 56px); border-top: 2px dashed var(--line); }
+.tale-icon { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--paper); border: 2px solid var(--ink); color: var(--ink); }
+.tale li:last-child .tale-icon { background: var(--pine); border-color: var(--pine); color: var(--card); }
+.bars { display: grid; gap: 12px; }
+.bar { display: grid; grid-template-columns: 110px 1fr 84px; align-items: center; gap: 12px; }
+.bar-label { font-weight: 600; font-size: 15px; }
+.bar-track { height: 20px; background: var(--paper); border-radius: 999px; overflow: hidden; }
+.bar-fill { display: block; height: 100%; border-radius: 999px; transform-origin: 0 50%; }
+.bar-fill.paid { background: var(--kraft); box-shadow: inset 0 0 0 2px rgba(30, 42, 34, 0.18); }
+.bar-fill.got { background: var(--pine); }
+.bar b { text-align: right; font-family: var(--display); font-size: 22px; font-variant-numeric: tabular-nums; }
+.verdict { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: var(--r-sm); background: #e3efe7; color: var(--pine-dark); font-weight: 600; }
+.verdict svg { flex: none; }
+.sums summary { cursor: pointer; color: var(--pine); font-weight: 600; font-size: 15px; }
+.sums ul { margin-top: 10px; display: grid; gap: 6px; }
+.sums li { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; color: var(--ink-soft); }
+.sums b { color: var(--pine); white-space: nowrap; }
+.sums b.neg { color: var(--sindoor); }
+
+/* Promises */
+.promises { padding-top: var(--section); }
+.promise-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 12px; }
+.promise { padding: 24px; display: grid; gap: 8px; align-content: start; transition: transform 0.25s, box-shadow 0.25s; }
+.promise:hover { transform: translateY(-4px); box-shadow: var(--lift); }
+.promise-icon { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: var(--pine); color: var(--marigold); margin-bottom: 6px; }
+.promise h3 { font-size: 21px; }
+.promise p { color: var(--ink-soft); }
+.demo-note { margin: 24px auto 0; font-size: 14px; color: var(--ink-soft); max-width: 62ch; text-align: center; }
+
+/* The end: write to us */
+.end { padding-top: var(--section); display: grid; gap: 20px; }
+.end-links { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.mail-card { display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center; padding: 32px; }
+.mail-card h2 { margin-bottom: 8px; }
+.mail-card p { color: var(--ink-soft); }
+.mail-santa { width: 150px; height: auto; }
+.mail-address { margin: 12px 0 16px; font-family: var(--display); font-size: clamp(20px, 2.4vw, 28px); color: var(--ink) !important; overflow-wrap: anywhere; }
+.mail-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* FAQ */
+.faq { padding-top: 32px; }
+.faq-head { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 24px; margin-bottom: 24px; }
+.faq-head .how-lead { margin-bottom: 0; max-width: 44ch; }
+.faq-santa { width: 180px; height: auto; }
+.faq-tools { position: sticky; top: 72px; z-index: 5; display: grid; gap: 12px; padding: 14px 0; background: var(--paper); }
+.faq-search { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 8px 0 18px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; }
+.faq-search:focus-within { border-color: var(--pine); box-shadow: 0 0 0 3px rgba(31, 77, 58, 0.15); }
+.faq-search svg { color: var(--ink-soft); flex: none; }
+.faq-search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font-size: 17px; }
+.faq-search input:focus-visible { outline: none; } /* the pill shows focus */
+.faq-search input::-webkit-search-cancel-button { display: none; }
+.faq-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.faq-chip { display: inline-flex; align-items: center; gap: 6px; height: 40px; flex: none; font-weight: 600; }
+.faq-n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center; background: var(--kraft); color: var(--ink); font-size: 12px; }
+.faq-count { margin: 4px 0 12px; }
+.faq-list { display: grid; gap: 10px; }
+.faq-item { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); transition: border-color 0.2s; }
+.faq-item.is-open { border-color: rgba(31, 77, 58, 0.45); }
+.faq-item h3 { font-family: var(--sans); font-size: 17px; font-weight: 600; letter-spacing: 0; }
+.faq-item h3 button {
+  width: 100%; min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 20px; border: 0; background: none; text-align: left; cursor: pointer; border-radius: var(--r-md);
+}
+.faq-item h3 button:hover { color: var(--pine); }
+.faq-chev { flex: none; transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.is-open .faq-chev { transform: rotate(180deg); }
+.faq-a { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.faq-a > div { overflow: hidden; }
+.is-open .faq-a { grid-template-rows: 1fr; }
+.faq-a p { padding: 0 20px 18px; color: var(--ink-soft); font-size: 16px; max-width: 70ch; }
+.faq-item:not(.is-open) .faq-a { visibility: hidden; transition: grid-template-rows 0.35s, visibility 0s 0.35s; }
+mark { background: #fbe3a6; color: inherit; border-radius: 3px; padding: 0 2px; }
+.faq-empty { padding: 28px; display: grid; gap: 6px; }
+.faq-empty a { color: var(--pine); }
+.faq .mail-card { margin-top: 64px; }
+
+/* Tablet */
+@media (max-width: 1023px) {
+  .how-hero { grid-template-columns: 1fr; min-height: 0; }
+  .how-art { min-height: 360px; }
+  .promise-grid { grid-template-columns: 1fr 1fr; }
+  .whatif-grid { grid-template-columns: 1fr; }
+  .case-list { grid-template-columns: 1fr 1fr; }
+}
+
+/* Phone: the picture sticks at the top, each step's words scroll up beneath it. */
+@media (max-width: 767px) {
+  .page-links > a:not(.btn) { padding: 0 10px; font-size: 14px; }
+  .page-links .btn { display: none; }
+  .logo { font-size: 20px; }
+  .faq-tools { top: 60px; }
+  .how-hero { padding-top: 20px; gap: 8px; }
+  .how-title, .faq-title { font-size: clamp(44px, 13vw, 60px); }
+  .how-lead { font-size: 17px; margin-bottom: 20px; }
+  .how-art { min-height: 300px; }
+  .how-santa { width: 220px; }
+  .how-art::before { width: 260px; }
+  .trust-chip { font-size: 13px; padding: 8px 12px; }
+  .trust-chip.c2 { right: 0; }
+  .story { grid-template-columns: 1fr; gap: 0; padding-top: 0; }
+  .story-stage { grid-column: 1; position: sticky; top: 60px; z-index: 2; background: var(--paper); padding: 10px 0 8px; gap: 8px; }
+  .stage-card { max-width: none; aspect-ratio: auto; height: min(36svh, 260px); }
+  .stage-scene { padding: 10px; }
+  .story-steps { grid-row: 2; }
+  .story-step, .story-step:first-child { min-height: 62svh; justify-content: flex-start; padding-top: 32px; }
+  .step-num { width: 40px; height: 40px; font-size: 20px; margin-bottom: 10px; }
+  .step-text { font-size: 19px; }
+  .case-list { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 62%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin-inline: calc(-1 * var(--pad)); padding: 2px var(--pad); scroll-padding-inline: var(--pad); }
+  .case-tile { scroll-snap-align: start; min-height: 64px; font-size: 15px; }
+  .case-tile:hover { transform: none; }
+  .whatif-grid { gap: 14px; }
+  .section-lead { margin-bottom: 16px; }
+  .case-result { padding: 20px; }
+  .tale { gap: 6px; }
+  .tale li { font-size: 13px; }
+  .tale li + li::before { display: none; }
+  .tale-icon { width: 46px; height: 46px; }
+  .bar { grid-template-columns: 92px 1fr 72px; gap: 8px; }
+  .bar b { font-size: 18px; }
+  .promise-grid { grid-template-columns: 1fr; }
+  .mail-card { grid-template-columns: 1fr; text-align: center; justify-items: center; padding: 24px; }
+  .mail-santa { width: 110px; }
+  .mail-actions { justify-content: center; }
+  .faq-head { grid-template-columns: 1fr auto; }
+  .faq-santa { width: 96px; }
+  .footer-inner { flex-direction: column; align-items: flex-start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-scene, .story-step, .faq-a, .faq-chev, .promise, .case-tile { transition: none; }
+}
