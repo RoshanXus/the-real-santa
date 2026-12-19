@@ -37,7 +37,7 @@ export default function Shell({ page, children }) {
         <div className="wrap footer-inner">
           <span className="logo">The Real Santa</span>
           <span>Questions? Write to <a className="footer-mail" href={`mailto:${EMAIL}`}>{EMAIL}</a></span>
-          <span className="footer-links"><a href="/how.html">How it works</a><a href="/faq.html">FAQ</a><a href="/">Back to swapping</a></span>
+          <span className="footer-links"><a href="/how.html">How it works</a><a href="/faq.html">FAQ</a><a href="/privacy.html">Privacy</a><a href="/">Back to swapping</a></span>
         </div>
       </footer>
     </>

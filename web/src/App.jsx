@@ -606,6 +606,7 @@ export default function App() {
           <span className="footer-links">
             <a href="/how.html">How it works</a>
             <a href="/faq.html">FAQ</a>
+            <a href="/privacy.html">Privacy</a>
             <button type="button" className="link-btn" onClick={openGuide}>Money in 1 minute</button>
           </span>
         </div>
