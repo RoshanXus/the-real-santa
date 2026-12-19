@@ -1,4 +1,5 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
+import { courierBridge } from '../functions/courier-bridge/resource';
 
 // You write only your own rows. Gifts are readable by every logged-in user (that's the market);
 // a request is shared by exactly two people: the one asking and the gift's owner.
@@ -89,9 +90,51 @@ const schema = a.schema({
       // or sends the wrong item. Demo payments: no real money moves.
       askerDeposit: a.string(),
       ownerDeposit: a.string(),
+      // The courier's booking and every status it has reported, as JSON
+      // { pickupId, bookedAt, events: { owner: [{ s, at, reason }], asker: [...] } }. Written only by the courier
+      // bridge function, from the courier's signed webhook: the apps just show it.
+      courier: a.string(),
+      // Revision, raised by every write: the server writes only if nobody else wrote since it read (see store.ts).
+      rev: a.integer(),
     })
-    .authorization((allow) => [allow.ownersDefinedIn('parties')]),
-});
+    // The two people can only read: every change goes through the mutations below, which check it on the server.
+    // So nobody can mark their own parcel delivered, a payment paid or a swap finished from the browser.
+    .authorization((allow) => [allow.ownersDefinedIn('parties').to(['read'])]),
+
+  // Ask for a gift. Who's asking, and the gift's details, are filled in on the server.
+  askFor: a
+    .mutation()
+    .arguments({ giftId: a.id().required(), note: a.string() })
+    .returns(a.string())
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(courierBridge)),
+
+  // Any change to a request (answer, deposit, address, pickup, code check), as JSON fields. The server checks who you
+  // are, what stage the request is at and what you may set, and fills in times, prices and amounts itself.
+  updateSwap: a
+    .mutation()
+    .arguments({ askId: a.id().required(), fields: a.string().required() })
+    .returns(a.string())
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(courierBridge)),
+
+  // Remove a request, only before or instead of a handover.
+  removeAsk: a
+    .mutation()
+    .arguments({ askId: a.id().required() })
+    .returns(a.string())
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(courierBridge)),
+
+  // Book the courier for an agreed swap once both pickups are paid. Runs in the courier bridge, which can read the
+  // private addresses; the caller must be one of the two people in the swap.
+  bookCourier: a
+    .mutation()
+    .arguments({ askId: a.id().required() })
+    .returns(a.string())
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(courierBridge)),
+}).authorization((allow) => [allow.resource(courierBridge)]); // the bridge reads and writes requests and profiles
 
 export type Schema = ClientSchema<typeof schema>;
 

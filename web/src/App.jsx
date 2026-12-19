@@ -7,12 +7,12 @@ import { CATEGORIES, CONDITIONS, DIGITAL_CATEGORIES, items as sampleItems, users
 import { communityActivity, findSwaps, wants as wantsItem } from './match';
 import { edgeFill, shrink } from './image';
 import {
-  depositFor, DOOR_STEPS, journey, parseShip, payerOf, PICKUP_COURIERS, PICKUP_MS, pickupDays, quote, settle, SIZES, SLOTS, STEP_MS, trackingId,
+  depositFor, DOOR_STEPS, journey, parseShip, payerOf, PICKUP_COURIERS, pickupDays, quote, settle, SIZES, SLOTS, trackingId,
 } from './shipping';
 import Snow from './Snow';
 import Santa from './Santa';
 import {
-  addGift, auth, authError, cloud, deleteAsk, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, saveState, sendAsk, setTaken,
+  addGift, auth, authError, bookCourier, cloud, deleteAsk, driverReport, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, saveState, sendAsk, setTaken,
   updateAsk, saveAddress, watchAsks,
 } from './cloud';
 import { gsap, reducedMotion, richMotion, ScrollTrigger, scrollToEl, useGSAP, useLenis } from './motion';
@@ -338,7 +338,12 @@ export default function App() {
       }
       const mine = send && json(a, `${mySide}Ship`);
       if (mine?.payer === 'receiver' && newly(`${mySide}Ship`, 'paidAt')) text = `${them} paid the shipping. Your pickup is on.`;
-      if (newly(`${other}Ship`, 'refusedAt') && receive) text = `The courier couldn't collect ${them}'s ${receive.title}. The swap is called off and your deposit is refunded.`;
+      // The courier's reports (through our webhook).
+      const courierEvents = (o, side) => json(o, 'courier')?.events?.[side] ?? [];
+      const reported = (side, st) => courierEvents(a, side).some((e) => e.s === st) && !courierEvents(was, side).some((e) => e.s === st);
+      if (receive && reported(receive.from, 'at_door')) text = `The courier is at your door with the ${receive.title}. Open it with them.`;
+      if (receive && reported(receive.from, 'pickup_failed')) text = `The courier couldn't collect ${them}'s ${receive.title}. The swap is called off and your deposit is refunded.`;
+      if (send && reported(send.from, 'pickup_failed')) text = `The courier couldn't collect your ${send.title}. The swap is called off.`;
       if (fresh(`${other}Got`) && send) {
         text = a[`${other}Got`] === 'ok' ? `${them} accepted the ${send.title}.` : `${them} refused the ${send.title} at the door.`;
       }
@@ -377,8 +382,6 @@ export default function App() {
   const savePlace = (p) => { setPlace(p); return saveAddress(stateId, p).catch((e) => setSyncError(`Address not saved: ${e.message}`)); };
   const dropAsk = (a) => deleteAsk(a.id).catch((e) => setSyncError(`Couldn't remove that request: ${e.message}`));
   const myAsks = new Map(asks.filter((a) => a.asker === me).map((a) => [a.giftId, a]));
-  // Parcels move on a clock: re-check what's waiting on you every few seconds while any is in transit.
-  useNow(asks.some((a) => a.status === 'accepted' || a.status === 'given'), 5000);
   // Waiting on you: people asking for your gifts, and swaps offered to you.
   const inbox = asks.filter((a) => (a.giftOwner === me ? ['sent', 'seen', 'rejected'].includes(a.status) : a.status === 'proposed')
     || handoverTodo(a, me)).length;
@@ -1029,24 +1032,14 @@ function legs(a, me) {
   return { all, free, send: all.find((l) => l.from === mine), receive: all.find((l) => l.to === mine) };
 }
 const shipOf = (a, leg) => parseShip(a[`${leg.from}Ship`]);
-// Ticks while a parcel is moving, so its timeline (and what's waiting on you) stays current.
-function useNow(active, ms = 1000) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!active) return undefined;
-    const id = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(id);
-  }, [active, ms]);
-  return now;
-}
 const isDigitalLeg = (l) => l.kind === 'digital';
 // --- Handover: what each person still has to do, and what's waiting on you (for the Account badge).
 // Requests made before the kind was stored on them fall back to 'physical' here; the panel checks the gift itself.
-function handoverTodo(a, me, now = Date.now()) {
+function handoverTodo(a, me) {
   if (!['accepted', 'given'].includes(a.status)) return false;
   const { all, send, receive } = legs(a, me);
   const mySide = a.giftOwner === me ? 'owner' : 'asker';
-  const j = journey(a, all, now);
+  const j = journey(a, all);
   const ship = send && shipOf(a, send);
   const theirs = receive && shipOf(a, receive);
   if (j.phase === 'setup') {
@@ -1058,7 +1051,8 @@ function handoverTodo(a, me, now = Date.now()) {
     );
   }
   if (j.phase === 'pickup') return false; // the courier collects by itself
-  if (j.phase === 'door' || j.phase === 'transit') return Boolean(receive && j.stepOf(receive) === DOOR_STEPS.length - 1 && !a[`${mySide}Got`]);
+  // At the door the courier records it; only a code needs you to say whether it works.
+  if (j.phase === 'door' || j.phase === 'transit') return Boolean(receive && isDigitalLeg(receive) && j.stepOf(receive) === DOOR_STEPS.length - 1 && !a[`${mySide}Got`]);
   return false;
 }
 
@@ -1089,11 +1083,17 @@ function Handover({ a, me, myCity, place, savePlace, itemOf, answer }) {
   const other = mySide === 'owner' ? 'asker' : 'owner';
   const them = firstName(a.giftOwner === me ? a.askerName : a.ownerName) || 'They';
   const legacy = all.some((l) => !isDigitalLeg(l) && a[`${l.from}SentAt`] && !a[`${l.from}Ship`]);
-  const live = !['done', 'cancelled'].includes(a.status);
-  const now = useNow(live, 1000);
+  const j = journey(a, all);
+  // The last payment books the courier on the server. If that didn't go through, whichever app is open asks again:
+  // the server books only once, however many ask at the same moment.
+  const [bookError, setBookError] = useState('');
+  const needsBooking = !legacy && j.phase === 'pickup' && !j.pickupId;
+  useEffect(() => {
+    if (!needsBooking) return;
+    bookCourier(a.id).then(() => setBookError(''), (e) => setBookError(e.message));
+  }, [needsBooking]);
   if (legacy) return <LegacyHandover a={a} all={all} send={send} receive={receive} them={them} itemOf={itemOf} answer={answer} />;
 
-  const j = journey(a, all, now);
   const city = { asker: a.askerCity, owner: a.giftOwner === me ? myCity : itemOf(a.giftId)?.person?.city };
   const done = (text) => <p className="leg-state ok"><PackageCheck size={16} /> {text}</p>;
   // Mark the request finished once it's settled, so it stops ticking and leaves your to-do count.
@@ -1116,17 +1116,14 @@ function Handover({ a, me, myCity, place, savePlace, itemOf, answer }) {
         </>
       )}
       {j.phase === 'pickup' && (
-        <PickupStep a={a} j={j} now={now} send={send} receive={receive} them={them} answer={answer} />
+        <PickupStep a={a} j={j} send={send} receive={receive} them={them} bookError={bookError} />
       )}
       {(j.phase === 'transit' || j.phase === 'door') && (
         <>
           {j.swap && <p className="meta">Checkpoint passed: both parcels reached their hubs, so both are on their way.</p>}
           <Journey j={j} legs={all} a={a} mySide={mySide} />
-          {receive && j.stepOf(receive) === DOOR_STEPS.length - 1 && (
-            <DoorStep a={a} leg={receive} them={them} item={itemOf(receive.id)} answer={answer} all={all} swap={j.swap} />
-          )}
-          {receive && j.stepOf(receive) < DOOR_STEPS.length - 1 && <p className="meta">You open it at the door, with the courier there, and accept it only if it matches the listing.</p>}
-          {send && a[`${send.to}Got`] === 'ok' && j.phase !== 'done' && done(`${them} accepted your ${send.title}. It's released once you accept theirs.`)}
+          {receive && <DoorStep a={a} j={j} leg={receive} them={them} item={itemOf(receive.id)} answer={answer} all={all} />}
+          {send && j.gotOf(send) === 'ok' && j.phase !== 'done' && done(`${them} accepted your ${send.title}.`)}
         </>
       )}
       {(over || j.phase === 'cancelled') && <Outcome a={a} j={j} all={all} mySide={mySide} other={other} them={them} send={send} receive={receive} />}
@@ -1348,32 +1345,41 @@ function SendStep({ a, leg, them, item, answer, free, place, savePlace, from, to
   );
 }
 
-// The courier collects every parcel by itself at the pickup time: nothing to tap. Then each parcel goes to its hub,
-// the checkpoint: none leaves a hub until all have arrived. A missed pickup (nobody home) is the courier's to report;
-// the demo can stand in for that with "Demo tools".
-function PickupStep({ a, j, now, send, receive, them, answer }) {
+// The courier collects every parcel at the slot: nothing to tap. Our backend books it once both pickups are paid,
+// and from then on everything shown comes from the courier's own reports. A missed pickup is the courier's to report;
+// in the demo, "Demo tools" sends that report from the stand-in courier's driver app.
+function PickupStep({ a, j, send, receive, them, bookError }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const mine = send && !isDigitalLeg(send) ? shipOf(a, send) : null;
-  const left = Math.max(0, Math.ceil((j.pickupAt - now) / 1000));
+  const collected = (l) => l && !isDigitalLeg(l) && j.stepOf(l) >= 0;
   const parcels = [mine && `your ${send.title}`, receive && !isDigitalLeg(receive) && `${them}'s ${receive.title}`].filter(Boolean).join(' and ');
+  const report = async () => {
+    setBusy(true);
+    try { await driverReport(j.pickupId, send.from, 'not_collected'); } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
   return (
     <section className="leg">
       <h4>Courier pickup</h4>
       <p className="pickup-now">
-        <Truck size={18} /> {mine?.courier ?? 'The courier'} is collecting {parcels} <span className="countdown">in {left}s</span>
+        <Truck size={18} /> {!j.pickupId ? 'Booking the courier…' : `${mine?.courier ?? 'The courier'} is on the way to collect ${parcels}.`}
       </p>
+      {bookError && <p className="error" role="alert">Couldn't book the courier: {bookError}</p>}
+      {collected(send) && <p className="leg-state ok"><PackageCheck size={16} /> Your {send.title} is collected and at the hub{j.swap ? `, waiting for ${them}'s` : ''}.</p>}
+      {collected(receive) && <p className="meta">{them}'s {receive.title} is collected.</p>}
       <p className="meta">
-        In a real swap this happens at the slot you booked{mine ? ` (${dayLabel(mine.day)}, ${mine.slot})` : ''}: keep the parcel packed and ready.
-        {j.swap && ' Both parcels go to their hubs first, and neither moves on until both have arrived.'}
+        In a real swap the courier comes at the slot you booked{mine ? ` (${dayLabel(mine.day)}, ${mine.slot})` : ''}: keep the parcel packed and ready.
+        {j.swap && ' Both parcels go to their hubs first, and neither moves on until both are collected.'} Every update here comes from the courier.
       </p>
-      {mine && (
+      {mine && j.pickupId && !collected(send) && (
         <details className="demo-tools">
           <summary>Demo tools</summary>
           <p className="request-next">
-            <span>Show what happens if the courier can't collect your parcel (say, nobody home).</span>
-            <button type="button" className="btn sm" onClick={() => answer(a, { [`${send.from}Ship`]: JSON.stringify({ ...mine, refusedAt: new Date().toISOString() }) }, null)}>
-              Courier couldn't collect mine
-            </button>
+            <span>Send the report a courier's driver would: they couldn't collect your parcel (say, nobody home).</span>
+            <button type="button" className="btn sm" disabled={busy} onClick={report}>Courier couldn't collect mine</button>
           </p>
+          {error && <p className="error" role="alert">{error}</p>}
         </details>
       )}
     </section>
@@ -1394,59 +1400,90 @@ function Journey({ j, legs: ls, a, mySide }) {
           <div key={l.from} className="shipment">
             <p className="ship-head"><Truck size={16} /> {l.to === mySide ? `To you: ${l.title}` : `From you: ${l.title}`} · {ship.courier} · <b>{a[`${l.from}Tracking`]}</b></p>
             <ol className="timeline four">
-              {DOOR_STEPS.map((label, i) => <li key={label} className={i < step ? 'done' : i === step ? 'now' : ''}><span>{label}</span></li>)}
+              {DOOR_STEPS.map((label, i) => (
+                <li key={label} className={i < step ? 'done' : i === step ? 'now' : ''}>
+                  <span>{label}</span>{i <= step && j.timeOf(l, i) && <small>{new Date(j.timeOf(l, i)).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</small>}
+                </li>
+              ))}
             </ol>
           </div>
         );
       })}
-      {j.phase === 'transit' && <p className="demo-note left">Demo courier: each step takes {STEP_MS / 1000} seconds here, not a day.</p>}
+      <p className="demo-note left">Updates come from the courier's webhook. The stand-in courier moves a step every 15 seconds, not every day.</p>
     </section>
   );
 }
 
-// Open-box at the door: compare with the listing, then accept or refuse with the courier there.
-function DoorStep({ a, leg, them, item, answer, all, swap }) {
+// What's coming to you, and the door. A parcel: compare the packing photo with the listing while it travels; at the
+// door you open it with the courier and tell them. They record it as delivered unless you refuse it (that refusal is
+// the courier's report, so in the demo it lives under "Demo tools"). A code has no courier: you say if it works.
+function DoorStep({ a, j, leg, them, item, answer, all }) {
   const [issue, setIssue] = useState(null);
+  const [error, setError] = useState('');
   const proof = useSigned(a[`${leg.from}Proof`]);
-  const got = a[`${leg.to}Got`];
   const digital = isDigitalLeg(leg);
-  const decide = (fields, text) => {
-    const next = { ...a, ...fields };
-    const complete = all.every((l) => next[`${l.to}Got`] === 'ok');
-    answer(a, complete ? { ...fields, status: 'done' } : fields, text);
-  };
-  if (got === 'ok') return <p className="leg-state ok"><PackageCheck size={16} /> You accepted the {leg.title}{swap ? `. Both are released once ${them} accepts yours` : ''}.</p>;
-  return (
-    <section className="leg door">
-      <h4>{digital ? `Code from ${them}: ${leg.title}` : `At your door: ${leg.title}`}</h4>
-      {digital ? (
+  const atDoor = j.stepOf(leg) === DOOR_STEPS.length - 1;
+  const got = j.gotOf(leg);
+  // The server marks the swap finished once every side has accepted.
+  const decide = (fields, text) => answer(a, fields, text);
+  const refuseForm = (
+    <form className="leg-form" onSubmit={(e) => {
+      e.preventDefault();
+      if (!issue.trim()) return;
+      // A code: you report it here. A parcel: the driver reports the refusal (the stand-in courier, in the demo).
+      if (digital) decide({ [`${leg.to}Got`]: 'problem', [`${leg.to}Issue`]: issue.trim() }, 'Reported. Both sides go back.');
+      else driverReport(j.pickupId, leg.from, 'refused', issue.trim()).catch((err) => setError(err.message));
+    }}>
+      <label className="field"><span className="label">What's wrong?</span>
+        <textarea rows={2} required autoFocus maxLength={300} value={issue ?? ''} onChange={(e) => setIssue(e.target.value)}
+          placeholder={digital ? 'e.g. the code says already used' : 'e.g. a different item, damaged, missing parts'} /></label>
+      <p className="request-next">
+        <button className="btn primary sm">{digital ? 'Report it' : 'Refuse it'}</button>
+        <button type="button" className="btn sm quiet" onClick={() => setIssue(null)}>Back</button>
+      </p>
+    </form>
+  );
+  if (got === 'ok') return null;
+  if (digital) {
+    if (!atDoor) return null;
+    return (
+      <section className="leg door">
+        <h4>Code from {them}: {leg.title}</h4>
         <p className="leg-code"><span>Code</span><code>{a[`${leg.from}Code`]}</code></p>
-      ) : (
-        <>
-          <p className="meta">Open it with the courier there and compare it with the listing.</p>
-          <div className="compare">
-            <figure><Thumb item={item ?? { title: leg.title, category: 'other' }} /><figcaption>Listed</figcaption></figure>
-            <figure><div className="thumb">{proof ? <Photo src={proof} /> : null}</div><figcaption>Packed by {them}</figcaption></figure>
-          </div>
-        </>
-      )}
-      {issue === null ? (
-        <p className="request-next">
-          <button type="button" className="btn primary sm" onClick={() => decide({ [`${leg.to}Got`]: 'ok' }, digital ? 'Code accepted.' : 'Accepted. Enjoy it!')}>
-            {digital ? 'Code works' : 'Accept: it matches'}
-          </button>
-          <button type="button" className="btn sm quiet" onClick={() => setIssue('')}>{digital ? "Code doesn't work" : 'Refuse: wrong item'}</button>
-        </p>
-      ) : (
-        <form className="leg-form" onSubmit={(e) => { e.preventDefault(); if (issue.trim()) decide({ [`${leg.to}Got`]: 'problem', [`${leg.to}Issue`]: issue.trim() }, 'Refused. Both parcels go back.'); }}>
-          <label className="field"><span className="label">What's wrong?</span>
-            <textarea rows={2} required autoFocus maxLength={300} value={issue} onChange={(e) => setIssue(e.target.value)}
-              placeholder={digital ? 'e.g. the code says already used' : 'e.g. a different model, damaged, missing parts'} /></label>
+        {issue === null ? (
           <p className="request-next">
-            <button className="btn primary sm">Refuse it</button>
-            <button type="button" className="btn sm quiet" onClick={() => setIssue(null)}>Back</button>
+            <button type="button" className="btn primary sm" onClick={() => decide({ [`${leg.to}Got`]: 'ok' }, 'Code accepted.')}>Code works</button>
+            <button type="button" className="btn sm quiet" onClick={() => setIssue('')}>Code doesn't work</button>
           </p>
-        </form>
+        ) : refuseForm}
+      </section>
+    );
+  }
+  return (
+    <section className={`leg ${atDoor ? 'door' : ''}`}>
+      <h4>{atDoor ? `At your door: ${leg.title}` : `On its way to you: ${leg.title}`}</h4>
+      <div className="compare">
+        <figure><Thumb item={item ?? { title: leg.title, category: 'other' }} /><figcaption>Listed</figcaption></figure>
+        <figure><div className="thumb">{proof ? <Photo src={proof} /> : null}</div><figcaption>Packed by {them}</figcaption></figure>
+      </div>
+      {atDoor ? (
+        <>
+          <p className="pickup-now">
+            <Truck size={18} /> The courier is at your door. Open it with them: if it matches the listing, keep it; if not, tell them to take it back. They report it as delivered or refused.
+          </p>
+          <details className="demo-tools" open={issue !== null}>
+            <summary>Demo tools</summary>
+            {issue === null ? (
+              <p className="request-next">
+                <span>Send the report a driver would if you told them it's the wrong item.</span>
+                <button type="button" className="btn sm" onClick={() => setIssue('')}>Refused at the door</button>
+              </p>
+            ) : refuseForm}
+            {error && <p className="error" role="alert">{error}</p>}
+          </details>
+        </>
+      ) : (
+        <p className="meta">Check now that the packing photo shows what was listed. At the door you open it with the courier and refuse it if it doesn't match.</p>
       )}
     </section>
   );
@@ -1485,10 +1522,7 @@ function Outcome({ a, j, all, mySide, other, them, send, receive }) {
 
 // Requests shipped before the in-app courier: the courier and tracking they entered, and the receiver's check.
 function LegacyHandover({ a, all, send, receive, them, answer }) {
-  const check = (leg, fields, text) => {
-    const next = { ...a, ...fields };
-    answer(a, all.every((l) => next[`${l.to}Got`] === 'ok') ? { ...fields, status: 'done' } : fields, text);
-  };
+  const check = (leg, fields, text) => answer(a, fields, text);
   return (
     <div className="handover">
       {[receive, send].filter(Boolean).map((l) => {

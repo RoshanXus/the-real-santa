@@ -12,7 +12,8 @@ import { getUrl, remove, uploadData } from 'aws-amplify/storage';
 const outputs = Object.values(import.meta.glob('../amplify_outputs.json', { eager: true, import: 'default' }))[0];
 export const cloud = Boolean(outputs);
 if (cloud) Amplify.configure(outputs);
-const db = cloud ? generateClient().models : null;
+const api = cloud ? generateClient() : null;
+const db = api?.models ?? null;
 
 // --- Auth (Cognito): email is the username.
 export const auth = {
@@ -170,13 +171,14 @@ export async function removeGift(id) {
   await remove({ path: photoAt(id) });
 }
 
-// --- Requests between two real users (the Ask model). Both people can read and update one.
+// --- Requests between two real users (the Ask model). Both people can read one; every change goes through the
+// server (askFor, updateSwap, removeAsk), which checks who's asking and what they may change.
 const ASK_FIELDS = [
   'giftId', 'giftTitle', 'giftOwner', 'ownerName', 'asker', 'askerName', 'askerCity', 'note', 'status', 'offerId', 'offerTitle',
   'giftKind', 'offerKind', 'askerAddress', 'ownerAddress',
   'ownerProof', 'ownerCourier', 'ownerTracking', 'ownerCode', 'ownerSentAt',
   'askerProof', 'askerCourier', 'askerTracking', 'askerCode', 'askerSentAt',
-  'askerGot', 'askerIssue', 'ownerGot', 'ownerIssue', 'ownerShip', 'askerShip', 'askerPin', 'ownerPin', 'askerDeposit', 'ownerDeposit',
+  'askerGot', 'askerIssue', 'ownerGot', 'ownerIssue', 'ownerShip', 'askerShip', 'askerPin', 'ownerPin', 'askerDeposit', 'ownerDeposit', 'courier',
   'createdAt', 'updatedAt',
 ];
 const toAsk = (a) => Object.fromEntries([['id', a.id], ...ASK_FIELDS.map((k) => [k, a[k] ?? null])]);
@@ -199,9 +201,9 @@ export function watchAsks(onChange, onError) {
   return () => { sub.unsubscribe(); clearInterval(timer); };
 }
 
-export const sendAsk = (a) => must(db.Ask.create({ ...a, asker: me, status: 'sent', parties: [me, a.giftOwner] }));
-export const updateAsk = (id, fields) => must(db.Ask.update({ id, ...fields }));
-export const deleteAsk = (id) => must(db.Ask.delete({ id }));
+export const sendAsk = (a) => must(api.mutations.askFor({ giftId: a.giftId, note: a.note ?? null }));
+export const updateAsk = (id, fields) => must(api.mutations.updateSwap({ askId: id, fields: JSON.stringify(fields) }));
+export const deleteAsk = (id) => must(api.mutations.removeAsk({ askId: id }));
 
 // Proof of dispatch: a photo of the actual item being packed, next to the request (readable by the other person).
 export async function putProof(askId, side, dataUrl) {
@@ -214,3 +216,16 @@ export async function putProof(askId, side, dataUrl) {
 
 // Your address, saved to your own profile row only (owner-only rules): never on a shared request.
 export const saveAddress = (id, { address, pin }) => must(db.UserState.update({ id, address, pin }));
+
+// --- The courier. Booking goes through our backend (the courier bridge function), which reads both private addresses
+// and books it; the courier then reports progress to the bridge's webhook, and the request updates live.
+export const bookCourier = (askId) => must(api.mutations.bookCourier({ askId }));
+
+// The stand-in courier's driver app, for the demo: what a driver would report from the doorstep.
+export const courierDriverUrl = outputs?.custom?.courierDriverUrl ?? null;
+export async function driverReport(pickupId, side, kind, reason) {
+  const res = await fetch(courierDriverUrl, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pickupId, side, kind, reason }),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Courier said ${res.status}`);
+}

@@ -71,21 +71,22 @@ export const parseShip = (json) => {
   try { return JSON.parse(json); } catch { return null; }
 };
 
-// --- Swap protection. One request's whole handover as a phase, worked out from what each person has done and
-// the demo clock, so both people always see the same state without a server deciding it.
+// --- Swap protection. One request's whole handover as a phase, worked out from what each person has done and what
+// the courier has reported (the courier bridge writes its signed webhook events to the request), so both people see
+// the same state and nothing runs on a clock in the browser.
 //   setup:          deposits (swaps), addresses, bookings and shipping payments still coming in. Either can cancel.
-//   pickup:         all booked and paid (the lock). The courier collects every parcel by itself at the slot
-//                   (PICKUP_MS in the demo): nobody has to tap anything.
-//   transit, door:  the hub is the checkpoint: a parcel leaves its hub only once every parcel has reached one.
-//                   Then they travel on together. At the door the receiver opens the box (open-box).
+//   pickup:         all booked and paid (the lock): the app books the courier through our backend, which collects.
+//   transit, door:  each parcel goes to its hub, the checkpoint: none moves on until all are collected. At the door
+//                   the receiver opens the box with the courier (open-box) and tells them; the courier reports it
+//                   delivered or refused. A code has no courier: its receiver says in the app whether it works.
 //   done:           every receiver accepted. Deposits refunded.
-//   pickup-failed:  the courier couldn't collect a parcel (usually nobody home). The swap is called off and the
-//                   other parcel goes back from the hub. Nobody loses a deposit for this; the person whose parcel
+//   pickup-failed:  the courier reported it couldn't collect a parcel (usually nobody home). The swap is called off and
+//                   the other parcel goes back from the hub. Nobody loses a deposit for this; the person whose parcel
 //                   wasn't collected loses only their shipping fee, which pays for the return.
-//   refused:        a receiver refused at the door (wrong item): the one real cheat. Every parcel goes back; the
+//   refused:        a parcel was refused at the door (wrong item): the one real cheat. Every parcel goes back; the
 //                   sender of the wrong item loses their deposit to the receiver. Both refused: a dispute, deposits held.
 //   cancelled:      called off before pickup. Everything refunded.
-export const PICKUP_MS = 15000; // the courier comes and collects 15 s after the lock, in the demo
+export const COURIER_STEPS = ['picked_up', 'at_hub', 'in_transit', 'out_for_delivery', 'at_door'];
 export const DOOR_STEPS = ['Picked up', 'At the hub', 'In transit', 'Out for delivery', 'At your door'];
 export const DEPOSIT_CAP = 2000;
 // Each person's deposit: the low end of their own gift's value, capped.
@@ -94,34 +95,35 @@ export const depositFor = (value) => Math.min(DEPOSIT_CAP, Math.max(0, Math.roun
 const at = (iso) => (iso ? Date.parse(iso) : null);
 
 // legs: [{ from, to, kind }], each one gift going one way (from/to are 'owner' | 'asker').
-export function journey(a, legs, now = Date.now()) {
+export function journey(a, legs) {
   if (a.status === 'cancelled') return { phase: 'cancelled' };
   const swap = legs.length > 1;
   const digital = (l) => l.kind === 'digital';
   const ship = (l) => parseShip(a[`${l.from}Ship`]);
   // A code is "booked, paid and handed over" the moment it's entered.
   const readyAt = (l) => at(digital(l) ? a[`${l.from}SentAt`] : ship(l)?.paidAt);
-  // Collected at the pickup time, unless the sender said they won't hand it over. A code is "handed over" when entered.
-  let lockAt = null;
-  const handedAt = (l) => (digital(l) ? at(a[`${l.from}SentAt`]) : !ship(l)?.refusedAt && now >= lockAt + PICKUP_MS ? lockAt + PICKUP_MS : null);
   const depositsIn = !swap || legs.every((l) => parseShip(a[`${l.from}Deposit`])?.paidAt);
   const ready = legs.map(readyAt);
   if (!depositsIn || ready.some((r) => !r)) return { phase: 'setup', swap };
 
-  lockAt = Math.max(...ready);
-  const failed = legs.filter((l) => !digital(l) && ship(l)?.refusedAt);
-  if (failed.length) return { phase: 'pickup-failed', swap, lockAt, failed: failed.map((l) => l.from) };
-  if (legs.some((l) => !handedAt(l))) return { phase: 'pickup', swap, lockAt, pickupAt: lockAt + PICKUP_MS };
-
-  const startAt = Math.max(...legs.map(handedAt));
-  const refused = legs.filter((l) => a[`${l.to}Got`] === 'problem').map((l) => l.from);
-  if (refused.length) return { phase: 'refused', swap, startAt, refused, dispute: refused.length > 1 };
-  if (legs.every((l) => a[`${l.to}Got`] === 'ok')) return { phase: 'done', swap, startAt };
-  const step = Math.min(DOOR_STEPS.length - 1, Math.max(0, Math.floor((now - startAt) / STEP_MS)));
-  // Codes arrive at once; parcels at the door after the transit steps.
-  const stepOf = (l) => (digital(l) ? DOOR_STEPS.length - 1 : step);
-  const atDoor = legs.some((l) => stepOf(l) === DOOR_STEPS.length - 1 && !a[`${l.to}Got`]);
-  return { phase: atDoor ? 'door' : 'transit', swap, startAt, step, stepOf };
+  const lockAt = Math.max(...ready);
+  const courier = parseShip(a.courier);
+  const pickupId = courier?.pickupId ?? null;
+  const events = (l) => courier?.events?.[l.from] ?? [];
+  const has = (l, s) => events(l).some((e) => e.s === s);
+  const physical = legs.filter((l) => !digital(l));
+  const failed = physical.filter((l) => has(l, 'pickup_failed')).map((l) => l.from);
+  if (failed.length) return { phase: 'pickup-failed', swap, lockAt, failed };
+  // What each receiver told the courier at the door (or, for a code, the app).
+  const gotOf = (l) => (digital(l) ? a[`${l.to}Got`] ?? null : has(l, 'delivered') ? 'ok' : has(l, 'refused') ? 'problem' : null);
+  const refused = legs.filter((l) => gotOf(l) === 'problem').map((l) => l.from);
+  if (refused.length) return { phase: 'refused', swap, refused, dispute: refused.length > 1 };
+  if (legs.every((l) => gotOf(l) === 'ok')) return { phase: 'done', swap };
+  const stepOf = (l) => (digital(l) ? DOOR_STEPS.length - 1 : Math.max(-1, ...events(l).map((e) => COURIER_STEPS.indexOf(e.s))));
+  const timeOf = (l, i) => events(l).find((e) => e.s === COURIER_STEPS[i])?.at ?? null;
+  if (physical.some((l) => stepOf(l) < 0)) return { phase: 'pickup', swap, lockAt, pickupId, gotOf, stepOf };
+  const atDoor = legs.some((l) => stepOf(l) === DOOR_STEPS.length - 1 && !gotOf(l));
+  return { phase: atDoor ? 'door' : 'transit', swap, pickupId, stepOf, gotOf, timeOf };
 }
 
 // Who gets what back, for one side, once it's over. Amounts in rupees; positive means money to you.

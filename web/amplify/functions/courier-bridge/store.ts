@@ -1,0 +1,92 @@
+import { Amplify } from 'aws-amplify';
+import { generateClient } from 'aws-amplify/data';
+import { getAmplifyDataClientConfig } from '@aws-amplify/backend/function/runtime';
+import { env } from '$amplify/env/courier-bridge';
+import type { Schema } from '../../data/resource';
+
+// Reading and writing requests from the server. The two people in a request can only read it: every change goes
+// through this function, which checks it first. Writes are conditional on the request's revision (rev), so two
+// changes at the same moment (both apps, or two courier reports) can't overwrite each other: the later one reads
+// the request again and redoes its change.
+const { resourceConfig, libraryOptions } = await getAmplifyDataClientConfig(env);
+Amplify.configure(resourceConfig, libraryOptions);
+export const client = generateClient<Schema>();
+
+export type Side = 'owner' | 'asker';
+export const other = (s: Side): Side => (s === 'owner' ? 'asker' : 'owner');
+export const now = () => new Date().toISOString();
+export const parse = (s?: string | null) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
+
+// Owner values are "<sub>" or "<sub>::<username>"; the sub (the user's ID) alone is unique, so match on it.
+export const subOf = (owner?: string | null) => owner?.split('::')[0] ?? null;
+export const sideOf = (a: any, sub: string | null): Side | null => {
+  if (!sub) return null;
+  if (subOf(a.giftOwner) === sub) return 'owner';
+  if (subOf(a.asker) === sub) return 'asker';
+  return null;
+};
+
+// Each gift going one way: the owner's gift to the asker and, in a swap, the asker's offer to the owner.
+export const legsOf = (a: any): { from: Side; to: Side; kind: string; digital: boolean }[] => {
+  const leg = (from: Side, kind: string | null) => ({ from, to: other(from), kind: kind ?? 'physical', digital: kind === 'digital' });
+  return [leg('owner', a.giftKind), ...(a.offerId && a.status !== 'given' ? [leg('asker', a.offerKind)] : [])];
+};
+
+// A person's private profile row (name, city, address, PIN). Pages through every row: a filtered list only filters
+// one page at a time. If a first login left two rows, the filled one wins.
+export async function profileOf(sub: string | null) {
+  if (!sub) return null;
+  const rows: any[] = [];
+  let nextToken: string | null | undefined = null;
+  do {
+    const res: any = await client.models.UserState.list({ filter: { owner: { beginsWith: sub } } as any, limit: 1000, nextToken });
+    rows.push(...res.data.filter((r: any) => subOf(r.owner) === sub));
+    nextToken = res.nextToken;
+  } while (nextToken);
+  return rows.find((r) => r.address) ?? rows.find((r) => r.name) ?? rows[0] ?? null;
+}
+
+const FIELDS = `id giftId giftTitle giftOwner ownerName asker askerName askerCity note status offerId offerTitle giftKind offerKind
+  askerAddress ownerAddress ownerProof ownerCourier ownerTracking ownerCode ownerSentAt askerProof askerCourier askerTracking
+  askerCode askerSentAt askerGot askerIssue ownerGot ownerIssue ownerShip askerShip askerPin ownerPin askerDeposit ownerDeposit
+  courier rev parties createdAt updatedAt`;
+// Every field comes back: the apps' live updates carry exactly what the write selects, so nothing may be left out.
+const UPDATE = `mutation SaveAsk($input: UpdateAskInput!, $condition: ModelAskConditionInput) {
+  updateAsk(input: $input, condition: $condition) { ${FIELDS} }
+}`;
+
+class Conflict extends Error {}
+
+async function save(a: any, fields: Record<string, unknown>) {
+  const rev = a.rev ?? 0;
+  const condition = a.rev == null ? { rev: { attributeExists: false } } : { rev: { eq: a.rev } };
+  let res: any;
+  try {
+    res = await client.graphql({ query: UPDATE, variables: { input: { ...fields, id: a.id, rev: rev + 1 }, condition } } as any);
+  } catch (e: any) {
+    res = e;
+  }
+  const errors: any[] = res?.errors ?? [];
+  if (errors.some((x) => String(x?.errorType).includes('ConditionalCheckFailed'))) throw new Conflict();
+  if (errors.length) throw new Error(errors[0]?.message ?? 'Saving failed.');
+  if (!res?.data?.updateAsk) throw new Error(res?.message ?? 'Saving failed.');
+  return res.data.updateAsk;
+}
+
+// Read the request, work out the change, write it if nobody else wrote in between; otherwise start again.
+// The change function returns the fields to write, or null for "nothing to do". It may throw to refuse.
+export async function change(id: string, fn: (a: any) => Promise<Record<string, unknown> | null> | Record<string, unknown> | null) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { data: a } = await client.models.Ask.get({ id });
+    if (!a) throw new Error('No such request.');
+    const fields = await fn(a);
+    if (!fields) return a as any;
+    try {
+      return await save(a, fields);
+    } catch (e) {
+      if (!(e instanceof Conflict)) throw e;
+      await new Promise((r) => setTimeout(r, 50 + Math.random() * 150));
+    }
+  }
+  throw new Error('The request is busy. Try again.');
+}

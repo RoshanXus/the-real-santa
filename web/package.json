@@ -21,6 +21,7 @@
   "devDependencies": {
     "@aws-amplify/backend": "^1.25.1",
     "@aws-amplify/backend-cli": "^1.10.1",
+    "@types/node": "^22.20.8",
     "@vitejs/plugin-react": "^6.3.1",
     "aws-cdk-lib": "^2.279.0",
     "constructs": "^10.8.1",
