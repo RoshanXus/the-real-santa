@@ -7,6 +7,7 @@ import { brandOf, kindOf } from './vocab.ts';
 // Labels that describe the scene or a broad family, never the gift itself.
 export const NOT_ITEM = /^(product|box|indoors|electronics|device|electrical device|appliance|machine|furniture|text|cardboard|carton|package|package delivery|packaging and labeling|label|white background|person|people|human|animal|bird|flying|art|beverage|coffee|food|weapon|gun|transportation|vehicle|aircraft|bottle|shaker|poster|advertisement|page|paper|qr code|disk|first aid|logo|symbol|trademark|business card|id cards|document|menu|flyer|brochure)$/i;
 // Rekognition's word → what someone would call it in a listing.
+const VESSEL = /^(cooking pan|frying pan|pan|pot|cooking pot|bowl|plate|cup|jar|bottle|container|dish|tray|lid)$/i;
 const RENAME: Record<string, string> = {
   joystick: 'Game controller', propeller: 'Drone', helicopter: 'Drone', cup: 'Mug', 'coffee cup': 'Coffee mug', cookware: 'Cooking pot',
 };
@@ -27,7 +28,10 @@ export function nameFrom(
   const parents = new Set((out.Labels ?? []).flatMap((l) => (l.Parents ?? []).map((p) => p.Name)));
   const leaf = (l: { Name?: string }) => !parents.has(l.Name);
   // The most specific thing it saw that is a kind of gift we know, else the most specific thing at all.
-  const best = labels.find((l) => kindOf(l.Name!) && leaf(l)) ?? labels.find((l) => kindOf(l.Name!)) ?? labels.find(leaf) ?? labels[0];
+  // A product ("Cooker", "Kettle") beats a plain vessel ("Cooking Pan", "Pot", "Bowl") seen in the same photo:
+  // Rekognition often adds the vessel for anything round and metal, and ranks it higher.
+  const isProduct = (l: { Name?: string }) => kindOf(l.Name!) && leaf(l) && !VESSEL.test(l.Name!);
+  const best = labels.find(isProduct) ?? labels.find((l) => kindOf(l.Name!) && leaf(l)) ?? labels.find((l) => kindOf(l.Name!)) ?? labels.find(leaf) ?? labels[0];
   const name = best?.Name ?? '';
   let seen = RENAME[name.toLowerCase()] ?? name;
   seen = seen.charAt(0).toUpperCase() + seen.slice(1).toLowerCase(); // sentence case, like the listings

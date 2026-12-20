@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "web/amplify/functions/gift-scout/naming.ts": {
-    "mtime": 1797708556.495145,
-    "seen": 1797747228.6748805,
-    "ast_hash": "bbb4f99147fa456e434bba474c474979",
+    "mtime": 1797771155.8978953,
+    "seen": 1797771178.3565347,
+    "ast_hash": "e4b2c5ba46aa9ba6f7d54b1062a8b05e",
     "semantic_hash": ""
   },
   "web/amplify/functions/gift-scout/resource.ts": {
@@ -378,9 +378,9 @@
     "semantic_hash": ""
   },
   "web/amplify/tests/naming.test.ts": {
-    "mtime": 1797708604.1364179,
-    "seen": 1797747228.6748805,
-    "ast_hash": "b0999fee7640aac1a7af5fac10e4fae7",
+    "mtime": 1797771142.7545214,
+    "seen": 1797771178.3565347,
+    "ast_hash": "93e5fc2339540c79c7931f8075d54c8f",
     "semantic_hash": ""
   },
   "web/amplify/tests/retrieve.test.ts": {

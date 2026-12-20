@@ -80,3 +80,8 @@ test('product words map to our categories', () => {
   assert.equal(kindOf('Hair Dryer'), 'beauty');
   assert.equal(kindOf('Stainless Steel'), undefined);
 });
+
+test('a cooker is named a cooker, not the "Cooking Pan" Rekognition also sees', () => {
+  const r = nameFrom(labels([['Cookware', 97], ['Cooking Pan', 90, ['Cookware']], ['Cooker', 70, ['Appliance']]]), null, null);
+  assert.equal(r.title, 'Cooker');
+});
