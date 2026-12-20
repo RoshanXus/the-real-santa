@@ -63,7 +63,7 @@ Spoken pace is about 2 words a second. Read the **VO** lines out loud; the **Scr
 ## 2:05 to 2:40 · Under the hood (AWS on screen, required)
 
 **Screen, about 7 seconds each:**
-1. Amplify builds list: "31 builds, each one gated by 76 tests."
+1. Amplify builds list: "Over 30 builds, each one gated by 76 tests."
 2. DynamoDB `Ask` table, open the swap item: "Every swap lives here. Only the swap server can write it."
 3. Lambda courierbridge, Monitor tab: "One Lambda decides every step, so two taps can never both win."
 4. Gmail: the swap email: "Amazon SES emails each person when their swap changes."
