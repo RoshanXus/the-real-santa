@@ -189,7 +189,7 @@ function WhatIf() {
 }
 
 const PROMISES = [
-  [Lock, 'Your money waits safely', 'We hold deposits through Razorpay until the swap ends. Nobody spends them early.'],
+  [Lock, 'Your money waits safely', 'Deposits are held through Razorpay until the swap ends (a stand-in in this demo). Nobody spends them early.'],
   [ShieldCheck, 'Your address stays secret', 'Only the courier sees it. The other person sees your PIN code.'],
   [BadgeCheck, 'Nobody can fake paying', 'We ask the payment company. Fake screenshots don’t work.'],
   [Camera, 'Photo of the real gift', 'Each sender adds a photo of the gift being packed.'],

@@ -39,7 +39,8 @@ const schema = a.schema({
       expires: a.string(), // digital only: 'YYYY-MM', the last month it can be used
       ownerName: a.string(), // shown on the card to other users (profiles themselves stay private)
       ownerCity: a.string(),
-      taken: a.boolean(), // promised in an agreed swap or giveaway: off the market
+      taken: a.boolean(), // promised in an agreed swap or giveaway: off the market. Set by the swap server only.
+      takenFor: a.string(), // the request it's promised to: a second request can't take it too
     })
     .authorization((allow) => [allow.owner(), allow.authenticated().to(['read'])]),
 
@@ -62,11 +63,15 @@ const schema = a.schema({
       parties: a.string().array(), // [asker, giftOwner]: both can read and update it
       giftKind: a.string(), // 'physical' or 'digital', kept here in case the gift leaves the market
       offerKind: a.string(),
+      giftValue: a.integer(), // what each gift was listed at when the swap was agreed: sets the deposits
+      offerValue: a.integer(),
       // Handover, once agreed (accepted or given). Gifts are sent, not met for. The owner sends the gift to the asker;
       // in a swap the asker also sends the offer to the owner. Addresses are never stored here: each person's stays in
       // their own profile and only the courier gets it. Each side: the sender's proof (a photo of the actual item being packed, courier, tracking) or, for digital, the code; then the
       // receiver's check: 'ok' (matches the listing) or 'problem' with what's wrong. Only these two people can read any of it.
       ownerProof: a.string(), // S3 path of the packing photo
+      ownerProofCheck: a.string(), // JSON: what Amazon Rekognition found comparing it with the listing photo
+      askerProofCheck: a.string(),
       ownerCourier: a.string(),
       ownerTracking: a.string(),
       ownerCode: a.string(), // digital gifts only

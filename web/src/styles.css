@@ -897,3 +897,22 @@ select:disabled { opacity: 0.5; cursor: not-allowed; }
 @keyframes co-spin { to { transform: rotate(360deg); } }
 .co-foot { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; padding: 10px 18px; background: var(--paper); font-size: 12px; color: var(--ink-soft); }
 @media (prefers-reduced-motion: reduce) { .checkout[open] { animation: none; } }
+
+/* "Sure?" step before an action that cannot be undone */
+.sure { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.item .sure { display: flex; width: 100%; }
+.item .sure .btn { flex: 1; height: 44px; }
+.btn.danger { background: var(--sindoor); border-color: var(--sindoor); color: #fff; }
+
+/* Waiting on you: one line per thing to do, at the top of Account */
+.waiting { margin-top: 32px; padding: 16px 20px; }
+.waiting h3 { font-size: 18px; margin-bottom: 8px; }
+.waiting ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.waiting li { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; }
+.verified { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; font-size: 12px; color: var(--pine); font-weight: 600; }
+
+.deposit-why summary { cursor: pointer; font-weight: 600; color: var(--pine); }
+.deposit-why span { display: block; margin-top: 4px; }
+
+.hero-how { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; font-weight: 600; color: var(--pine); }
+.hero-how:hover { text-decoration: underline; }

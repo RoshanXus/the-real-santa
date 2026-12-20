@@ -16,12 +16,14 @@ export default function SantaChat() {
   const [busy, setBusy] = useState(false);
   const input = useRef(null);
   const list = useRef(null);
+  const fab = useRef(null);
+  const close = () => { setOpen(false); fab.current?.focus(); }; // focus goes back to the button that opened it
 
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
   useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight, behavior: 'smooth' }); }, [msgs, busy]);
   useEffect(() => {
     if (!open) return undefined;
-    const esc = (e) => e.key === 'Escape' && setOpen(false);
+    const esc = (e) => e.key === 'Escape' && close();
     addEventListener('keydown', esc);
     return () => removeEventListener('keydown', esc);
   }, [open]);
@@ -50,7 +52,7 @@ export default function SantaChat() {
         <section className="sc-panel" role="dialog" aria-label="Chat with Santa">
           <header className="sc-head">
             <div><b>Santa's helper</b><small>Answers from our FAQ and swap rules</small></div>
-            <button type="button" className="sc-close" aria-label="Close chat" onClick={() => setOpen(false)}><X size={18} /></button>
+            <button type="button" className="sc-close" aria-label="Close chat" onClick={close}><X size={18} /></button>
           </header>
           <ol className="sc-list" ref={list} aria-live="polite">
             {msgs.map((m, i) => (
@@ -79,7 +81,7 @@ export default function SantaChat() {
           </form>
         </section>
       )}
-      <button type="button" className="sc-fab" aria-expanded={open} aria-label={open ? 'Close chat with Santa' : 'Chat with Santa'} onClick={() => setOpen((o) => !o)}>
+      <button ref={fab} type="button" className="sc-fab" aria-expanded={open} aria-label={open ? 'Close chat with Santa' : 'Chat with Santa'} onClick={() => setOpen((o) => !o)}>
         <img src="/santa-face.webp" alt="" width="56" height="56" />
         {!open && <span className="sc-fab-label">Chat with Santa</span>}
       </button>

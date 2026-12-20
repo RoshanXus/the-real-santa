@@ -12,25 +12,8 @@ const { resourceConfig, libraryOptions } = await getAmplifyDataClientConfig(env)
 Amplify.configure(resourceConfig, libraryOptions);
 export const client = generateClient<Schema>();
 
-export type Side = 'owner' | 'asker';
-export const other = (s: Side): Side => (s === 'owner' ? 'asker' : 'owner');
-export const now = () => new Date().toISOString();
-export const parse = (s?: string | null) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
-
-// Owner values are "<sub>" or "<sub>::<username>"; the sub (the user's ID) alone is unique, so match on it.
-export const subOf = (owner?: string | null) => owner?.split('::')[0] ?? null;
-export const sideOf = (a: any, sub: string | null): Side | null => {
-  if (!sub) return null;
-  if (subOf(a.giftOwner) === sub) return 'owner';
-  if (subOf(a.asker) === sub) return 'asker';
-  return null;
-};
-
-// Each gift going one way: the owner's gift to the asker and, in a swap, the asker's offer to the owner.
-export const legsOf = (a: any): { from: Side; to: Side; kind: string; digital: boolean }[] => {
-  const leg = (from: Side, kind: string | null) => ({ from, to: other(from), kind: kind ?? 'physical', digital: kind === 'digital' });
-  return [leg('owner', a.giftKind), ...(a.offerId && a.status !== 'given' ? [leg('asker', a.offerKind)] : [])];
-};
+export * from './shape.ts';
+import { holdsGift, parse, subOf, releaseWith, takeWith } from './shape.ts';
 
 // A person's private profile row (name, city, address, PIN). Pages through every row: a filtered list only filters
 // one page at a time. If a first login left two rows, the filled one wins.
@@ -46,8 +29,8 @@ export async function profileOf(sub: string | null) {
   return rows.find((r) => r.address) ?? rows.find((r) => r.name) ?? rows[0] ?? null;
 }
 
-const FIELDS = `id giftId giftTitle giftOwner ownerName asker askerName askerCity note status offerId offerTitle giftKind offerKind
-  ownerProof ownerCourier ownerTracking ownerCode ownerSentAt askerProof askerCourier askerTracking
+const FIELDS = `id giftId giftTitle giftOwner ownerName asker askerName askerCity note status offerId offerTitle giftKind offerKind giftValue offerValue
+  ownerProof ownerProofCheck askerProofCheck ownerCourier ownerTracking ownerCode ownerSentAt askerProof askerCourier askerTracking
   askerCode askerSentAt askerGot askerIssue ownerGot ownerIssue ownerShip askerShip askerPin ownerPin askerDeposit ownerDeposit
   ownerRefund askerRefund ownerPayout askerPayout courier rev parties createdAt updatedAt`;
 // Every field comes back: the apps' live updates carry exactly what the write selects, so nothing may be left out.
@@ -63,6 +46,33 @@ export async function getAsk(id: string) {
 }
 
 class Conflict extends Error {}
+
+// Gifts promised in a swap leave the market, decided here and not by the apps. A gift is taken with a conditional
+// write that only succeeds if it's free or already promised to this same request, so two requests accepted at the
+// same moment can't both get it (the second is refused). Releasing only frees a gift promised to that request.
+const GIFT = `mutation TakeGift($input: UpdateGiftInput!, $condition: ModelGiftConditionInput) {
+  updateGift(input: $input, condition: $condition) { id taken takenFor }
+}`;
+async function giftWrite(input: Record<string, unknown>, condition: Record<string, unknown>) {
+  let res: any;
+  try { res = await client.graphql({ query: GIFT, variables: { input, condition } } as any); } catch (e: any) { res = e; }
+  const errors: any[] = res?.errors ?? [];
+  if (errors.some((x) => String(x?.errorType).includes('ConditionalCheckFailed'))) return false;
+  if (errors.length) throw new Error(errors[0]?.message ?? 'Saving the gift failed.');
+  return true;
+}
+// Is the gift held by another request? Reads every page: a filtered list filters one page at a time.
+export async function heldElsewhere(giftId: string, askId: string | null) {
+  let nextToken: string | null | undefined = null;
+  do {
+    const res: any = await client.models.Ask.list({ filter: { or: [{ giftId: { eq: giftId } }, { offerId: { eq: giftId } }] } as any, limit: 1000, nextToken });
+    if (res.data.some((a: any) => a.id !== askId && holdsGift(a, giftId))) return true;
+    nextToken = res.nextToken;
+  } while (nextToken);
+  return false;
+}
+export const takeGifts = (ids: string[], askId: string) => takeWith(giftWrite, ids, askId);
+export const releaseGifts = (ids: string[], askId: string) => releaseWith(giftWrite, ids, askId);
 
 async function save(a: any, fields: Record<string, unknown>) {
   const rev = a.rev ?? 0;

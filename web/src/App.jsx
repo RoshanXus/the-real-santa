@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight, BookOpen, Check, CheckCheck, Clock, CookingPot, Eye, EyeOff, Gift, Headphones, ImagePlus,
-  ExternalLink, Lamp, LogOut, MapPin, PackageCheck, PartyPopper, Puzzle, Repeat, ScanSearch, Search, Shirt, Trash2, TriangleAlert, Truck, Wind, X,
+  ArrowRight, ExternalLink, Lamp, LogOut, MapPin, PackageCheck, PartyPopper, Puzzle, Repeat, ScanSearch, Search, ShieldCheck, Shirt, Trash2, TriangleAlert, Truck, Wind, X,
 } from 'lucide-react';
 import { CATEGORIES, CONDITIONS, items as sampleItems, users } from './data';
 import { communityActivity, findSwaps, wants as wantsItem } from './match';
@@ -16,7 +16,7 @@ import Snow from './Snow';
 import Santa from './Santa';
 import SantaChat from './SantaChat';
 import {
-  addGift, auth, authError, bookCourier, cloud, deleteAsk, demoReport, describeGift, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, saveState, sendAsk, setTaken,
+  addGift, auth, authError, bookCourier, cloud, deleteAsk, demoReport, describeGift, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, saveState, sendAsk,
   updateAsk, saveAddress, watchAsks,
 } from './cloud';
 import { gsap, reducedMotion, richMotion, ScrollTrigger, scrollToEl, useGSAP, useLenis } from './motion';
@@ -29,6 +29,9 @@ const ICONS = {
 };
 const rupees = (value) => `≈ ₹${approx(value).toLocaleString('en-IN')}`;
 const nameOf = (id) => users.find((u) => u.id === id)?.name;
+// The "For testing only" courier tools (a missed pickup, nobody home) show only with ?demo in the address.
+const DEMO = typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo');
+
 // Gift cards and codes were taken off the site (a code can't be checked before it's used): hide any old ones.
 const oldCard = (it) => it.kind === 'digital';
 // A real user's gift carries its owner (person); a sample gift points at the sample community.
@@ -362,7 +365,8 @@ export default function App() {
     if (view !== 'account' || !me) return;
     asks.filter((a) => a.giftOwner === me && a.status === 'sent').forEach((a) => updateAsk(a.id, { status: 'seen' }).catch(() => {}));
   }, [view, asks, me]);
-  // A gift promised in an agreed swap or giveaway leaves the market: each person marks their own.
+  // A gift promised in an agreed swap or giveaway leaves the market. The swap server takes it off (and puts it back if
+  // the swap falls through); this only keeps your own list in step without a reload.
   useEffect(() => {
     if (!me) return;
     // Not if the swap fell through: those gifts come back to the market.
@@ -376,8 +380,6 @@ export default function App() {
     const release = mine.filter((i) => i.taken && fellThrough.has(i.id) && !promised.has(i.id));
     if (!take.length && !release.length) return;
     setMine((m) => m.map((i) => (promised.has(i.id) ? { ...i, taken: true } : release.includes(i) ? { ...i, taken: false } : i)));
-    take.forEach((i) => setTaken(i.id).catch((e) => setSyncError(`Couldn't take "${i.title}" off the market: ${e.message}`)));
-    release.forEach((i) => setTaken(i.id, false).catch((e) => setSyncError(`Couldn't put "${i.title}" back on the market: ${e.message}`)));
   }, [asks, me, mine]);
   // Asks on their way: the card says "Asked" at once, not when the live update arrives a moment (or, when live
   // updates are down, 15 s) later. Before this, a second tap in that gap sent a second request for the same gift.
@@ -568,19 +570,20 @@ export default function App() {
             <button className="btn primary" onClick={() => go('list')}>List a gift</button>
             <button className="btn" onClick={() => go('browse')}>Browse gifts</button>
           </div>
+          <a className="hero-how" href="/how.html">How a swap works, with your money safe <ArrowRight size={16} /></a>
         </div>
         <div className={`hero-art ${glReady ? 'gl-ready' : ''}`}>
           <div className="disc" />
           <img className="hero-img" src="/hero.webp" alt="A stack of unwanted gifts tied with a red ribbon" />
           <img className="hero-lights" src="/lights.svg" alt="" />
           {gl && <Suspense fallback={null}><HeroScene onReady={onGlReady} /></Suspense>}
-          <Live activity={activity} onSwaps={() => go('account', 'swaps')} />
+          <Live activity={activity} label={signedUp ? 'View swaps' : 'Log in to swap'} onSwaps={() => go('account', signedUp ? 'swaps' : undefined)} />
         </div>
       </header>
 
       <main ref={main} id="app" className="wrap app">
-        {view === 'browse' && <Browse available={available} card={card} city={account?.city} />}
         {syncError && <p className="notice sync-error" role="alert">{syncError}</p>}
+        {view === 'browse' && <Browse available={available} card={card} city={account?.city} />}
         {view === 'list' && (signedUp
           ? <ListGift onAdd={(it) => { listGift(it); go('account'); }} />
           : draft ? <>
@@ -597,7 +600,7 @@ export default function App() {
               {shownSwaps.length > 0 && <SwapList swaps={shownSwaps} deal={{ propose, advance, withdraw }} />}
             </>
             {requestRows.length > 0 && (
-              <Requests title={asks.some((a) => a.asker === me) ? 'Requests to the sample community' : 'Your requests'}
+              <Requests title={asks.some((a) => a.asker === me) ? 'Practice requests (sample people)' : 'Your requests'}
                 rows={requestRows} req={{ stepRequest, cancelRequest, dropWant }} deal={{ propose }}
                 listed={listed.length} onList={() => go('list')} onSwap={showSwap} />
             )}
@@ -682,6 +685,28 @@ function AskDialog({ item, onSend, onClose }) {
 const firstName = (name = '') => name.trim().split(/\s+/)[0];
 
 // A short "it worked" message pinned to the bottom of the screen; fades out after a few seconds.
+// A button for something that can't be undone or that tells someone else: the first tap asks "Sure?" and the
+// question goes away by itself after a few seconds.
+function SureButton({ className, sure, onYes, children, ...rest }) {
+  const [asking, setAsking] = useState(false);
+  const yes = useRef(null);
+  useEffect(() => {
+    if (!asking) return undefined;
+    yes.current?.focus();
+    const t = setTimeout(() => setAsking(false), 6000);
+    return () => clearTimeout(t);
+  }, [asking]);
+  if (asking) {
+    return (
+      <span className="sure" role="group" aria-label="Are you sure?">
+        <button ref={yes} type="button" className="btn sm danger" onClick={() => { setAsking(false); onYes(); }}>{sure}</button>
+        <button type="button" className="btn sm quiet" onClick={() => setAsking(false)}>Keep it</button>
+      </span>
+    );
+  }
+  return <button type="button" className={className} onClick={() => setAsking(true)} {...rest}>{children}</button>;
+}
+
 function Toast({ text, onDone }) {
   useEffect(() => {
     const t = setTimeout(onDone, 6000);
@@ -727,7 +752,7 @@ function Tabs({ tabs, view, go }) {
       <span className="tab-pill" ref={pill} aria-hidden="true" />
       {tabs.map(([id, label, n]) => (
         <button key={id} role="tab" aria-selected={view === id} tabIndex={view === id ? 0 : -1} onClick={() => go(id)}>
-          {label}{n > 0 && <span className="count">{n}</span>}
+          {label}{n > 0 && <span className="count"><span className="sr-only">, </span>{n}<span className="sr-only"> waiting</span></span>}
         </button>
       ))}
     </div>
@@ -736,7 +761,7 @@ function Tabs({ tabs, view, go }) {
 
 // Live view of the whole (sample) community: counters re-count whenever matches change,
 // and the feed rotates through every gift that would move.
-function Live({ activity, onSwaps }) {
+function Live({ activity, onSwaps, label }) {
   const { cycles, moves } = activity;
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -752,7 +777,7 @@ function Live({ activity, onSwaps }) {
         <i className="dot live" />
         <span className="live-label">Live</span>
         <span className="live-sub">Example swaps</span>
-        <span className="pill-count"><Counter value={cycles} /> swaps in motion</span>
+        <span className="pill-count"><Counter value={cycles} /> example swaps</span>
       </p>
       <dl className="stats">
         <div><dt>Swaps in motion</dt><dd><Counter value={cycles} /></dd></div>
@@ -771,7 +796,7 @@ function Live({ activity, onSwaps }) {
           ))}
         </ul>
       )}
-      <button className="btn primary wide" onClick={onSwaps}>View swaps</button>
+      <button className="btn primary wide" onClick={onSwaps}>{label}</button>
     </aside>
   );
 }
@@ -1017,7 +1042,7 @@ function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, communit
           {a.status === 'rejected' && <span>{name} said no to swapping their {a.offerTitle}. Pick something else?</span>}
           <button className="btn primary sm" onClick={() => setPicking(a)}>See {name}'s gifts</button>
           <button className="btn sm" onClick={() => answer(a, { status: 'given' }, `You're giving the ${a.giftTitle} to ${name}.`)}>Give it free</button>
-          <button className="btn sm quiet" onClick={() => answer(a, { status: 'declined' })}>Say no</button>
+          <SureButton className="btn sm quiet" sure="Yes, say no" onYes={() => answer(a, { status: 'declined' })}>Say no</SureButton>
         </>
       );
     }
@@ -1046,12 +1071,12 @@ function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, communit
   const row = (a, mineSide) => {
     const closable = mineSide ? ['declined', 'cancelled'].includes(a.status) : ['sent', 'seen', 'rejected', 'declined', 'cancelled'].includes(a.status);
     return (
-      <li key={a.id} className="panel request" data-reveal>
+      <li key={a.id} id={`ask-${a.id}`} className="panel request" data-reveal>
         <Thumb item={giftOf(a.giftId, a.giftTitle)} tiny />
         <div className="request-body">
           <div className="request-head">
             <strong>{mineSide ? `${firstName(a.askerName) || 'Someone'} wants your ${a.giftTitle}` : a.giftTitle}</strong>
-            <span>{mineSide ? a.askerCity : `${a.ownerName ?? ''}`}</span>
+            <span>{mineSide ? a.askerCity : `${a.ownerName ?? ''}`}<span className="verified" title="Signed in with a confirmed email or Google account"><ShieldCheck size={14} /> verified</span></span>
           </div>
           {a.note && <p className="request-note"><span>{mineSide ? `${firstName(a.askerName)} wrote` : 'You wrote'}</span> “{a.note}”</p>}
           <div key={a.status} className="request-next">{mineSide ? incomingNext(a) : outgoingNext(a)}</div>
@@ -1060,15 +1085,34 @@ function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, communit
           )}
         </div>
         {closable && (
-          <button className="icon-btn" aria-label={mineSide ? `Remove ${a.askerName}'s request` : `Cancel request for ${a.giftTitle}`} onClick={() => drop(a)}>
+          <SureButton className="icon-btn" aria-label={mineSide ? `Remove ${a.askerName}'s request` : `Cancel request for ${a.giftTitle}`} sure="Remove" onYes={() => drop(a)}>
             <X size={18} />
-          </button>
+          </SureButton>
         )}
       </li>
     );
   };
+  // Everything waiting on you, on one short list at the top, each with a jump to its request.
+  const waiting = asks.filter((a) => (a.giftOwner === me ? ['sent', 'seen', 'rejected'].includes(a.status) : a.status === 'proposed')
+    || handoverTodo(a, me)).sort(newest);
+  const what = (a) => (a.giftOwner === me && ['sent', 'seen', 'rejected'].includes(a.status) ? `${firstName(a.askerName) || 'Someone'} asked for your ${a.giftTitle}`
+    : a.status === 'proposed' ? `${firstName(a.ownerName) || 'They'} offered a swap for the ${a.giftTitle}`
+      : `Your next step in the ${a.giftTitle} ${a.status === 'given' ? 'giveaway' : 'swap'}`);
   return (
     <>
+      {waiting.length > 0 && (
+        <section className="panel waiting" aria-label="Waiting on you" data-reveal>
+          <h3>Waiting on you</h3>
+          <ul>
+            {waiting.slice(0, 4).map((a) => (
+              <li key={a.id}>
+                <span>{what(a)}</span>
+                <button type="button" className="btn sm" onClick={() => scrollToEl(document.getElementById(`ask-${a.id}`), -100)}>Open</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {incoming.length > 0 && (
         <>
           <h2 data-reveal>Asked for your gifts</h2>
@@ -1244,9 +1288,9 @@ function HandoverHead({ a, j, them, answer }) {
     <p className="handover-head">
       <span>{text}</span>
       {j.phase === 'setup' && (
-        <button type="button" className="link-btn" onClick={() => answer(a, { status: 'cancelled' }, `Cancelled. ${them} is told, and everything paid is refunded.`)}>
+        <SureButton className="link-btn" sure="Yes, cancel it" onYes={() => answer(a, { status: 'cancelled' }, `Cancelled. ${them} is told, and everything paid is refunded.`)}>
           Cancel the swap
-        </button>
+        </SureButton>
       )}
     </p>
   );
@@ -1263,7 +1307,8 @@ function PayButton({ a, field, pay, done, children }) {
 function DepositStep({ a, side, other, them, gift, getting, pay }) {
   const mine = parseShip(a[`${side}Deposit`]);
   const theirs = parseShip(a[`${other}Deposit`]);
-  const amount = depositFor(gift?.value);
+  const fixed = side === 'owner' ? a.offerValue : a.giftValue; // set by the server when the swap was agreed
+  const amount = depositFor(fixed != null ? [fixed, fixed] : gift?.value);
   return (
     <section className="leg">
       <h4>Deposit</h4>
@@ -1272,10 +1317,12 @@ function DepositStep({ a, side, other, them, gift, getting, pay }) {
       ) : (
         <p className="request-next">
           <span className="deposit-lines">
-            <b>Pay a {rs(amount)} deposit now. It's not a price: it matches the value of the {getting?.title} you're getting.</b>
-            <span>It comes back when the swap ends. Banks take 5–7 working days.</span>
-            <span>You lose it to {them} only if you send the wrong thing, or keep theirs and send nothing. If the courier misses your pickup, the return trip can take a little of it.</span>
-            <span>We hold it through Razorpay, never {them}. Paying means you agree.</span>
+            <b>Pay a {rs(amount)} deposit, held by Razorpay (never by {them}). It comes back when the swap ends; banks take 5–7 working days.</b>
+            <span>You lose it only if you send the wrong thing, or keep theirs and send nothing. Paying means you agree to that.</span>
+            <details className="deposit-why">
+              <summary>Why {rs(amount)}?</summary>
+              <span>It's what the {getting?.title} you're getting is worth: if {them} sends theirs and gets nothing back, your deposit pays them for it. If the courier misses your pickup, the return trip can take a little of it. If {them} reports a problem you disagree with, you can dispute it, and both deposits wait for a review.</span>
+            </details>
           </span>
           <PayButton a={a} field={`${side}Deposit`} pay={pay} done={`Deposit of ${rs(amount)} paid.`}>Pay {rs(amount)}</PayButton>
         </p>
@@ -1493,7 +1540,7 @@ function PickupStep({ a, j, send, receive, them, bookError }) {
         In a real swap the courier comes at your slot{mine ? ` (${dayLabel(mine.day)}, ${mine.slot})` : ''}: keep the parcel packed.
         {j.swap && ' Neither parcel moves on until both are collected.'} Updates come from the courier.
       </p>
-      {mine && j.pickupId && !collected(send) && (
+      {DEMO && mine && j.pickupId && !collected(send) && (
         <details className="demo-tools">
           <summary>For testing only</summary>
           <p className="request-next">
@@ -1536,6 +1583,36 @@ function Journey({ j, legs: ls, a, mySide }) {
   );
 }
 
+// Disagree with a problem report: say why. Both deposits are then held until the case is reviewed.
+function Dispute({ a, mySide, them, answer }) {
+  const [why, setWhy] = useState(null);
+  if (why === null) {
+    return <p className="request-next"><button type="button" className="btn sm" onClick={() => setWhy('')}>I disagree: dispute it</button></p>;
+  }
+  return (
+    <form className="leg-form" onSubmit={(e) => {
+      e.preventDefault();
+      if (why.trim()) answer(a, { [`${mySide}Got`]: 'problem', [`${mySide}Issue`]: why.trim() }, `Disputed. Both deposits wait while it's reviewed.`);
+    }}>
+      <label className="field"><span className="label">What did you send, and what was wrong with {them}'s?</span>
+        <textarea rows={2} required autoFocus maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)}
+          placeholder="e.g. I sent the listed kettle, sealed; my packing photo shows it" /></label>
+      <p className="request-next">
+        <button className="btn primary sm">Send dispute</button>
+        <button type="button" className="btn sm quiet" onClick={() => setWhy(null)}>Back</button>
+      </p>
+    </form>
+  );
+}
+
+// What Amazon Rekognition found comparing the packing photo with the listing. Advice only: the receiver decides.
+function ProofNote({ check }) {
+  if (!check?.verdict || check.verdict === 'unsure') return null;
+  return check.verdict === 'match'
+    ? <p className="leg-state ok"><ScanSearch size={16} /> Amazon Rekognition: the packing photo looks like the listing ({check.shared.join(', ')}).</p>
+    : <p className="leg-state bad"><TriangleAlert size={16} /> Amazon Rekognition: the packing photo doesn't look like the listing. Check it closely when it arrives.</p>;
+}
+
 // What's coming to you. A parcel: compare the packing photo with the listing while it travels. Couriers don't open
 // boxes at the door, so you take it, open it, and have the check time to say it matches or report a problem (both
 // parcels then go back). Say nothing and it counts as accepted.
@@ -1573,6 +1650,7 @@ function DoorStep({ a, j, leg, them, item, answer }) {
         <figure><Thumb item={item ?? { title: leg.title, category: 'other' }} /><figcaption>Listed</figcaption></figure>
         <figure><div className="thumb">{proof ? <Photo src={proof} /> : null}</div><figcaption>Packed by {them}</figcaption></figure>
       </div>
+      <ProofNote check={parseShip(a[`${leg.from}ProofCheck`])} />
       {delivered ? (
         issue === null ? (
           <>
@@ -1588,14 +1666,14 @@ function DoorStep({ a, j, leg, them, item, answer }) {
       ) : atDoor ? (
         <>
           <p className="pickup-now"><Truck size={18} /> The courier is at your door. Take the parcel, then check it.</p>
-          <details className="demo-tools">
+          {DEMO && <details className="demo-tools">
             <summary>For testing only</summary>
             <p className="request-next">
               <span>Pretend nobody was home.</span>
               <button type="button" className="btn sm" onClick={notHome}>Nobody home</button>
             </p>
             {error && <p className="error" role="alert">{error}</p>}
-          </details>
+          </details>}
         </>
       ) : (
         <p className="meta">Check the packing photo against the listing now. Once delivered, open it and say if it matches.</p>
@@ -1632,9 +1710,12 @@ function Outcome({ a, j, all, mySide, other, them, send, receive, answer }) {
     else if (j.refused.includes(mySide)) { head = `${them} reported a problem with your ${send?.title}: "${a[`${other}Issue`] ?? ''}". ${j.swap ? 'Both parcels go back to their senders.' : 'It comes back to you.'}`; tone = 'bad'; }
     else head = `You reported a problem with the ${receive?.title}. ${j.swap ? 'Both parcels go back to their senders.' : `It goes back to ${them}.`}`;
   }
+  // Reported first isn't proof: the person whose parcel was reported can dispute it, and deposits wait for a review.
+  const canDispute = j.phase === 'refused' && j.swap && !j.dispute && !j.returned && j.refused.includes(mySide);
   return (
     <section className={`leg outcome ${tone}`}>
       <p className={`leg-state ${tone}`}>{tone === 'bad' ? <TriangleAlert size={16} /> : <PackageCheck size={16} />} {head}</p>
+      {canDispute && <Dispute a={a} mySide={mySide} them={them} answer={answer} />}
       {(j.phase === 'pickup-failed' || j.phase === 'refused') && j.returns?.map((r) => {
         const mine = r.from === mySide;
         const what = mine ? `Your ${send?.title}` : `${them}'s ${receive?.title}`;
@@ -1834,9 +1915,9 @@ function MyGifts({ mine, received, dealOf, swapOf, onSwap, promised, remove, onL
                 )}
                 {it.giveaway && <span className="sticker">Free</span>}
                 {!busy && (
-                  <button className="icon-btn" aria-label={`Remove ${it.title}`} onClick={() => remove(it.id)}>
+                  <SureButton className="icon-btn" aria-label={`Remove ${it.title}`} sure="Remove" onYes={() => remove(it.id)}>
                     <Trash2 size={18} />
-                  </button>
+                  </SureButton>
                 )}
               </article>
             );
@@ -1878,13 +1959,19 @@ function GiftCard({ it, card }) {
     // Just sent: "Asked" at once, and locked until the server's copy arrives (it can't be cancelled before then).
     const a = card.asked.get(it.id) ?? (card.sending.has(it.id) ? { status: 'sending' } : null);
     const open = a && (a.status === 'sent' || a.status === 'seen');
-    button = (
-      <button className={`btn wide want ${a ? 'is-wanted' : 'primary'}`} disabled={a && !open}
-        title={a?.status === 'sending' ? 'Sending…' : a && !open ? 'They answered: see your Account' : undefined}
-        onClick={() => (a ? card.unask(a) : it.giveaway ? req.request(it) : req.want(it))}>
-        <span key={a ? 'on' : 'off'} className="btn-label">
-          {a ? <><Check size={16} className="tick" /> Asked</> : it.giveaway ? 'Ask for it' : 'I want this'}
-        </span>
+    const label = (
+      <span key={a ? 'on' : 'off'} className="btn-label">
+        {a ? <><Check size={16} className="tick" /> Asked</> : it.giveaway ? 'Ask for it' : 'I want this'}
+      </span>
+    );
+    // Taking a request back tells the other person, so it asks once first.
+    button = open ? (
+      <SureButton className="btn wide want is-wanted" title="Tap to take your request back" sure="Take it back" onYes={() => card.unask(a)}>{label}</SureButton>
+    ) : (
+      <button className={`btn wide want ${a ? 'is-wanted' : 'primary'}`} disabled={Boolean(a)}
+        title={a?.status === 'sending' ? 'Sending…' : a ? 'They answered: see your Account' : undefined}
+        onClick={() => (it.giveaway ? req.request(it) : req.want(it))}>
+        {label}
       </button>
     );
   } else if (it.giveaway) {
@@ -2319,7 +2406,8 @@ function SwapList({ swaps, deal }) {
 
   return (
     <div id="swaps" ref={scope} className="swaps">
-      <h2 data-reveal>Your swaps</h2>
+      <h2 data-reveal>Practice swaps</h2>
+      <p className="meta" data-reveal>With the sample people: no money, no courier, nothing is posted. Real swaps with real people are above.</p>
       <div className="swap-list">
         {swaps.map((sw) => {
           const [yours, theirs] = sw.gives; // you give first, they give back

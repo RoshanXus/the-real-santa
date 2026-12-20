@@ -51,7 +51,8 @@ export const handler = async (event: { arguments: { question: string }; identity
       mode: 'ai',
     });
   } catch (e) {
-    if (!blocked(e)) console.warn('Bedrock failed:', (e as Error).message);
+    // Logged either way, so CloudWatch shows why answers come from the FAQ (blocked: Bedrock not allowed on the account).
+    console.warn(blocked(e) ? 'Bedrock unavailable, answering from the FAQ:' : 'Bedrock failed:', (e as Error).name, (e as Error).message);
     // Retrieval alone still answers: the best-matching FAQ answer, word for word.
     return reply({ answer: found[0].a, sources, mode: 'search' });
   }

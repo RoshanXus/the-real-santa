@@ -1,6 +1,7 @@
 // @ts-ignore -- plain JS shared with the app: the server judges a request with the same rules the app shows
-import { CHECK_MS, couriersFor, journey, moneyFinal, owed, PICKUP_COURIERS, quote, settle, shippingRule, SIZES, SLOTS, trackingId } from '../../../src/shipping.js';
-import { change, client, legsOf, now, other, parse, profileOf, sideOf, subOf, type Side } from './store';
+import { approx, CHECK_MS, couriersFor, journey, moneyFinal, owed, PICKUP_COURIERS, quote, settle, shippingRule, SIZES, SLOTS, trackingId } from '../../../src/shipping.js';
+import { checkProof, proofExists } from './proof-check.ts';
+import { change, client, giftsOf, heldElsewhere, legsOf, now, other, parse, profileOf, releaseGifts, sideOf, subOf, takeGifts, type Side } from './store.ts';
 
 // Everything a person does to a request, checked here before it's written. The apps can only read requests, so a
 // payment, a delivery or a finished swap can't be faked from the browser: this is the only way in.
@@ -12,7 +13,7 @@ const clip = (s: unknown, n: number) => String(s ?? '').trim().slice(0, n);
 export async function askFor(giftId: string, note: string | null | undefined, sub: string | null) {
   const { data: g } = await client.models.Gift.get({ id: giftId });
   const owner = (g as any)?.owner as string | undefined;
-  if (!g || !owner || g.taken) fail('That gift is no longer available.');
+  if (!g || !owner || g.taken || (await heldElsewhere(giftId, null))) fail('That gift is no longer available.');
   if (subOf(owner) === sub) fail("That's your own gift.");
   if (g!.kind === 'digital') fail('Gift cards and codes are no longer offered.');
   const me = await profileOf(sub);
@@ -86,6 +87,12 @@ async function judge(a: any, side: Side, f: Record<string, any>) {
       return { status: 'proposed', offerId: g!.id, offerTitle: g!.title, offerKind: g!.kind ?? 'physical' };
     }
     only('status');
+    if (f.status === 'accepted') {
+      // The deposits are fixed now, from what both gifts are listed at: a listing edited later can't raise them.
+      const [{ data: gift }, { data: offer }] = await Promise.all([client.models.Gift.get({ id: a.giftId }), client.models.Gift.get({ id: a.offerId })]);
+      const worth = (g: any) => Math.round(approx([g?.valueLo ?? 0, g?.valueHi ?? 0]));
+      return { status: 'accepted', giftValue: worth(gift), offerValue: worth(offer) };
+    }
     return { status: f.status };
   }
 
@@ -110,6 +117,14 @@ async function judge(a: any, side: Side, f: Record<string, any>) {
   if (keys.some((k) => /(Got|Issue)$/.test(k))) {
     only(`${side}Got`, `${side}Issue`);
     if (!getting) fail('Nothing is coming to you.');
+    // Reported first doesn't mean right: in a swap, the person whose parcel was reported can dispute it until the
+    // parcels are back home. Two problem reports make a dispute, and every deposit waits for a review.
+    const dispute = j.phase === 'refused' && j.swap && !j.dispute && !j.returned && j.refused.includes(side);
+    if (dispute) {
+      only(`${side}Got`, `${side}Issue`);
+      if (f[`${side}Got`] !== 'problem') fail('Say what you disagree with.');
+      return { [`${side}Got`]: 'problem', [`${side}Issue`]: clip(f[`${side}Issue`], 300) || fail('Say what you disagree with.') };
+    }
     if (['done', 'pickup-failed', 'refused'].includes(j.phase)) fail('This swap is already settled.');
     const legacy = a[`${getting!.from}SentAt`] && !a[`${getting!.from}Ship`];
     if (!legacy) {
@@ -146,7 +161,7 @@ async function judge(a: any, side: Side, f: Record<string, any>) {
   if (a[`${side}SentAt`]) fail('Already handed over.');
   only(`${side}Proof`, `${side}Courier`, `${side}Tracking`, `${side}SentAt`, `${side}Ship`);
   const proof = String(f[`${side}Proof`] ?? '');
-  if (!new RegExp(`^gifts/[^/]+/proof-${a.id}-${side}\\.jpg$`).test(proof)) fail('Add a photo of the item you are packing.');
+  if (!new RegExp(`^gifts/[^/]+/proof-${a.id}-${side}\\.jpg$`).test(proof) || !(await proofExists(proof))) fail('Add a photo of the item you are packing.');
   const want = parse(f[`${side}Ship`]) ?? {};
   // What couriers will carry: nothing flammable or pressurised; batteries by road only.
   const { data: gift } = await client.models.Gift.get({ id: side === 'owner' ? a.giftId : a.offerId });
@@ -167,8 +182,11 @@ async function judge(a: any, side: Side, f: Record<string, any>) {
   const payer = a.status === 'given' ? 'receiver' : 'sender';
   const at = now();
   const ship = { courier, size, day, slot, price: q.price, days: q.days, payer, bookedAt: at, paidAt: null };
+  // Amazon Rekognition compares the packing photo with the listing photo; the receiver sees what it found.
+  const check = await checkProof(proof, (gift as any)?.photoPath, gift?.title ?? (side === 'owner' ? a.giftTitle : a.offerTitle) ?? '');
   // The booking waits for its payment, through the payment gateway (pay.ts).
   return {
+    [`${side}ProofCheck`]: check ? JSON.stringify(check) : null,
     [`${side}Proof`]: proof, [`${side}Courier`]: courier, [`${side}Tracking`]: trackingId(), [`${side}SentAt`]: at,
     [`${side}Ship`]: JSON.stringify(ship),
   };
@@ -178,8 +196,26 @@ async function judge(a: any, side: Side, f: Record<string, any>) {
 export async function updateSwap(askId: string, fieldsJson: string, sub: string | null) {
   const asked = parse(fieldsJson);
   if (!asked || typeof asked !== 'object') fail('Bad change.');
-  return change(askId, async (a) => {
-    const side = sideOf(a, sub) ?? fail('That request is not yours.');
-    return judge(a, side, { ...asked });
-  });
+  // Agreeing takes the gifts off the market first, on the server: if one was just promised to someone else, this
+  // agreement is refused. If the agreement itself then fails, they go back.
+  const promising = asked.status === 'accepted' || asked.status === 'given';
+  let gifts: string[] = [];
+  if (promising) {
+    const { data: a } = await client.models.Ask.get({ id: askId });
+    if (!a) fail('No such request.');
+    sideOf(a, sub) ?? fail('That request is not yours.');
+    for (const id of giftsOf(a, asked.status)) if (await heldElsewhere(id, askId)) fail('That gift was just promised to someone else.');
+    gifts = await takeGifts(giftsOf(a, asked.status), askId);
+  }
+  try {
+    const written = await change(askId, async (a) => {
+      const side = sideOf(a, sub) ?? fail('That request is not yours.');
+      return judge(a, side, { ...asked });
+    });
+    if (asked.status === 'cancelled') await releaseGifts(giftsOf(written), askId);
+    return written;
+  } catch (e) {
+    if (promising) await releaseGifts(gifts, askId).catch(() => {});
+    throw e;
+  }
 }

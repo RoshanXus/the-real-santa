@@ -1,4 +1,5 @@
 {
+  "0": "The Real Santa design spec",
   "1": "web/package.json",
   "2": "App.jsx",
   "3": "cloud.js",
@@ -16,5 +17,11 @@
   "18": "App",
   "19": "retrieve.ts",
   "20": "gift-scout/handler.ts",
-  "21": "pay.js"
+  "21": "pay.js",
+  "22": "shipping.js",
+  "23": "Winter pixel-snow website design reference sheet",
+  "24": "match.js",
+  "25": "HeroScene.jsx",
+  "26": "hero.png gift-stack cut-out",
+  "27": "Tabs"
 }

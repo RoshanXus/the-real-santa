@@ -101,6 +101,11 @@ backend.giftScout.resources.lambda.addToRolePolicy(new PolicyStatement({ actions
 // photo is safe to show. Rekognition and Textract's image calls have no resource to scope a policy to.
 backend.giftScout.resources.lambda.addToRolePolicy(new PolicyStatement({ actions: ['rekognition:DetectLabels', 'rekognition:DetectText', 'rekognition:DetectModerationLabels', 'textract:DetectDocumentText'], resources: ['*'] }));
 
+// The bridge checks each packing photo against the listing photo with Amazon Rekognition, reading both from S3.
+backend.courierBridge.addEnvironment('PHOTO_BUCKET', backend.storage.resources.bucket.bucketName);
+backend.storage.resources.bucket.grantRead(bridge, 'gifts/*');
+bridge.addToRolePolicy(new PolicyStatement({ actions: ['rekognition:DetectLabels', 'rekognition:DetectText'], resources: ['*'] }));
+
 // "Ask Santa" writes its answers with Amazon Nova 2 Lite (same model and regions as the photo lookup).
 backend.santaHelp.resources.lambda.addToRolePolicy(new PolicyStatement({
   actions: ['bedrock:InvokeModel'],

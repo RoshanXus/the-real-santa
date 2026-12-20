@@ -163,7 +163,6 @@ export async function addGift(it, account) {
 }
 
 // Promised in an agreed swap or giveaway: other people stop seeing it. A swap that falls through puts it back.
-export const setTaken = (id, taken = true) => must(db.Gift.update({ id, taken }));
 
 // Deleting a photo that isn't there is fine (S3 says OK), so gifts without one need no special case.
 export async function removeGift(id) {
@@ -175,8 +174,8 @@ export async function removeGift(id) {
 // server (askFor, updateSwap, removeAsk), which checks who's asking and what they may change.
 const ASK_FIELDS = [
   'giftId', 'giftTitle', 'giftOwner', 'ownerName', 'asker', 'askerName', 'askerCity', 'note', 'status', 'offerId', 'offerTitle',
-  'giftKind', 'offerKind', 'ownerRefund', 'askerRefund', 'ownerPayout', 'askerPayout',
-  'ownerProof', 'ownerCourier', 'ownerTracking', 'ownerCode', 'ownerSentAt',
+  'giftKind', 'offerKind', 'giftValue', 'offerValue', 'ownerRefund', 'askerRefund', 'ownerPayout', 'askerPayout',
+  'ownerProof', 'ownerProofCheck', 'askerProofCheck', 'ownerCourier', 'ownerTracking', 'ownerCode', 'ownerSentAt',
   'askerProof', 'askerCourier', 'askerTracking', 'askerCode', 'askerSentAt',
   'askerGot', 'askerIssue', 'ownerGot', 'ownerIssue', 'ownerShip', 'askerShip', 'askerPin', 'ownerPin', 'askerDeposit', 'ownerDeposit', 'courier',
   'createdAt', 'updatedAt',

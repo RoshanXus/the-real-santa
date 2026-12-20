@@ -19,8 +19,11 @@ async function bill(a: any, side: Side, field: string) {
   if (rec?.paidAt) fail('That is already paid.');
   if (field === `${side}Deposit`) {
     if (legs.length < 2) fail('Deposits are for swaps.');
-    // Worth the gift you RECEIVE: if you got theirs and never sent yours, this is what makes them whole.
-    const { data: g } = await client.models.Gift.get({ id: side === 'owner' ? a.offerId : a.giftId });
+    // Worth the gift you RECEIVE: if you got theirs and never sent yours, this is what makes them whole. The value is
+    // the one written on the request when the swap was agreed, so editing a listing afterwards changes nothing.
+    const fixed = side === 'owner' ? a.offerValue : a.giftValue;
+    if (fixed != null) return { rec: rec ?? {}, amount: depositFor([fixed, fixed]) as number, label: 'Refundable deposit' };
+    const { data: g } = await client.models.Gift.get({ id: side === 'owner' ? a.offerId : a.giftId }); // agreed before values were kept
     return { rec: rec ?? {}, amount: depositFor([g?.valueLo ?? 0, g?.valueHi ?? 0]) as number, label: 'Refundable deposit' };
   }
   const m = SHIP.exec(field);

@@ -4,7 +4,7 @@ import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 // @ts-ignore -- plain JS shared with the app
 import { journey } from '../../../src/shipping.js';
 import { loadSecret, makePickupId, STATUSES, verify, type CourierEvent } from '../courier-shared';
-import { change, client, legsOf, now, parse, profileOf, subOf, sideOf, type Side } from './store';
+import { change, client, giftsOf, legsOf, now, parse, profileOf, releaseGifts, subOf, sideOf, type Side } from './store';
 import { payBack, payCheck, payStart, pendingOrders } from './pay';
 import { askFor, removeAsk, updateSwap } from './swap';
 
@@ -125,6 +125,8 @@ async function sweep() {
         continue;
       }
       // Called off: make sure the courier was asked to send the collected parcels back.
+      // Called off or cancelled: its gifts go back on the market.
+      if (phase === 'pickup-failed' || phase === 'refused' || a.status === 'cancelled') await releaseGifts(giftsOf(a), a.id).catch(fail('Release failed', a.id));
       if (phase === 'pickup-failed' || phase === 'refused') { await orderReturns(a.id).catch(fail('Return order failed', a.id)); continue; }
       if (parse(a.courier)?.pickupId || phase !== 'pickup') continue;
       if (await bookSoon(a.id, null)) booked++;
@@ -185,7 +187,7 @@ async function admin(event: any) {
   const { data: a } = await client.models.Ask.get({ id: event.askId });
   if (!a) return { deleted: false };
   const released = [a.giftId, a.offerId].filter((id): id is string => Boolean(id));
-  for (const id of released) await client.models.Gift.update({ id, taken: false });
+  for (const id of released) await client.models.Gift.update({ id, taken: false, takenFor: null });
   await client.models.Ask.delete({ id: a.id });
   return { deleted: true, released };
 }
@@ -267,7 +269,10 @@ async function settleUp(askId: string, sub: string | null) {
   const { data: a } = await client.models.Ask.get({ id: askId });
   if (!a) return;
   if (journey(a, legsOf(a)).phase === 'pickup' && !parse(a.courier)?.pickupId) await bookSoon(a.id, sub);
-  if (calledOff(a)) await orderReturns(a.id).catch((err) => console.warn('Return not ordered', a.id, err?.message));
+  if (calledOff(a)) {
+    await releaseGifts(giftsOf(a), a.id).catch((err) => console.warn('Gifts not released', a.id, err?.message));
+    await orderReturns(a.id).catch((err) => console.warn('Return not ordered', a.id, err?.message));
+  }
   await payBack(a.id).catch((err) => console.warn('Refund failed', a.id, err?.message));
 }
 

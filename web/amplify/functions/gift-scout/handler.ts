@@ -149,6 +149,7 @@ export const handler = async (event: { arguments: { image: string }; identity?: 
     seen = await look(bytes, m![1] as 'jpeg' | 'png');
   } catch (e) {
     if (!blocked(e)) throw e;
+    console.warn('Bedrock unavailable, using Rekognition:', (e as Error).name, (e as Error).message);
     console.warn('Bedrock unavailable, using Rekognition:', (e as Error).message);
     seen = await rekLook(bytes);
     via = 'rekognition';
