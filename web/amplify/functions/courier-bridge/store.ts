@@ -13,7 +13,7 @@ Amplify.configure(resourceConfig, libraryOptions);
 export const client = generateClient<Schema>();
 
 export * from './shape.ts';
-import { holdsGift, parse, subOf, releaseWith, takeWith } from './shape.ts';
+import { holdsGift, isMe, parse, subOf, releaseWith, takeWith } from './shape.ts';
 
 // A person's private profile row (name, city, address, PIN). Pages through every row: a filtered list only filters
 // one page at a time. If a first login left two rows, the filled one wins.
@@ -22,8 +22,8 @@ export async function profileOf(sub: string | null) {
   const rows: any[] = [];
   let nextToken: string | null | undefined = null;
   do {
-    const res: any = await client.models.UserState.list({ filter: { owner: { beginsWith: sub } } as any, limit: 1000, nextToken });
-    rows.push(...res.data.filter((r: any) => subOf(r.owner) === sub));
+    const res: any = await client.models.UserState.list({ filter: { owner: { contains: sub } } as any, limit: 1000, nextToken });
+    rows.push(...res.data.filter((r: any) => isMe(r.owner, sub)));
     nextToken = res.nextToken;
   } while (nextToken);
   return rows.find((r) => r.address) ?? rows.find((r) => r.name) ?? rows[0] ?? null;

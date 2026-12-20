@@ -306,7 +306,9 @@ export const handler = async (event: any) => {
   if (event?.requestContext?.http) return webhook(event);
   if (event?.sweep === true) return sweep();
   if (event?.admin) return admin(event);
-  const sub: string | null = event?.identity?.sub ?? event?.identity?.claims?.sub ?? null;
+  // Who is calling, as Amplify writes it into owner fields: the username (for email logins it equals the sub; for a
+  // Google login it is "google_…"). isMe() also matches the sub part of "<sub>::<username>" values.
+  const sub: string | null = event?.identity?.username ?? event?.identity?.claims?.username ?? event?.identity?.sub ?? event?.identity?.claims?.sub ?? null;
   if (!sub) throw new Error('Log in first.');
   const args = event?.arguments ?? {};
   switch (event?.info?.fieldName ?? event?.fieldName) {

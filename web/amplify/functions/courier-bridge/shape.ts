@@ -9,10 +9,13 @@ export const parse = (s?: string | null) => { try { return s ? JSON.parse(s) : n
 
 // Owner values are "<sub>" or "<sub>::<username>"; the sub (the user's ID) alone is unique, so match on it.
 export const subOf = (owner?: string | null) => owner?.split('::')[0] ?? null;
+// Is this stored owner value the caller? Amplify stores either "<sub>::<username>" or the username alone, and for a
+// Google login the username ("google_…") is not the sub: match the caller against every part, never just the first.
+export const isMe = (stored?: string | null, who?: string | null) => Boolean(stored && who && stored.split('::').includes(who));
 export const sideOf = (a: any, sub: string | null): Side | null => {
   if (!sub) return null;
-  if (subOf(a.giftOwner) === sub) return 'owner';
-  if (subOf(a.asker) === sub) return 'asker';
+  if (isMe(a.giftOwner, sub)) return 'owner';
+  if (isMe(a.asker, sub)) return 'asker';
   return null;
 };
 

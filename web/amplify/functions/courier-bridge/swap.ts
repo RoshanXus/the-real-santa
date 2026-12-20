@@ -1,7 +1,7 @@
 // @ts-ignore -- plain JS shared with the app: the server judges a request with the same rules the app shows
 import { approx, CHECK_MS, couriersFor, journey, moneyFinal, owed, PICKUP_COURIERS, quote, settle, shippingRule, SIZES, SLOTS, trackingId } from '../../../src/shipping.js';
 import { checkProof, proofExists } from './proof-check.ts';
-import { change, client, giftsOf, heldElsewhere, legsOf, now, other, parse, profileOf, releaseGifts, sideOf, subOf, takeGifts, type Side } from './store.ts';
+import { change, client, giftsOf, heldElsewhere, isMe, legsOf, now, other, parse, profileOf, releaseGifts, sideOf, subOf, takeGifts, type Side } from './store.ts';
 
 // Everything a person does to a request, checked here before it's written. The apps can only read requests, so a
 // payment, a delivery or a finished swap can't be faked from the browser: this is the only way in.
@@ -21,7 +21,7 @@ export async function askFor(giftId: string, note: string | null | undefined, su
   const { data: g } = await client.models.Gift.get({ id: giftId });
   const owner = (g as any)?.owner as string | undefined;
   if (!g || !owner || g.taken || (await heldElsewhere(giftId, null))) fail('That gift is no longer available.');
-  if (subOf(owner) === sub) fail("That's your own gift.");
+  if (isMe(owner, sub)) fail("That's your own gift.");
   if (g!.kind === 'digital') fail('Gift cards and codes are no longer offered.');
   const me = await profileOf(sub);
   if (!me?.owner) fail('Your profile is not set up yet. Reload and try again.');
