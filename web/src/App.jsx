@@ -281,6 +281,14 @@ export default function App() {
     say(created ? 'Account created. Add your name and city to finish.'
       : acc ? `Logged in as ${email}. Welcome back, ${firstName(acc.name)}!` : `Logged in as ${email}.`);
   };
+  // Tabs share one login. If another tab signs in as someone else (or out), this tab would keep showing the old
+  // account while acting as the new one ("That request is not yours"): reload, so it shows who is really signed in.
+  useEffect(() => {
+    if (!cloud) return;
+    const changed = (e) => { if (e.key?.startsWith('CognitoIdentityServiceProvider.') && e.key.endsWith('.LastAuthUser')) location.reload(); };
+    addEventListener('storage', changed);
+    return () => removeEventListener('storage', changed);
+  }, []);
   const logOut = async () => {
     await auth.signOut();
     setSyncError(''); // an old "not saved" banner belongs to the account that just left
@@ -2177,6 +2185,12 @@ function CloudAuth({ notice, onSignedIn }) {
   const [mode, setMode] = useState(() => (localStorage.getItem('regift.returning') ? 'login' : 'signup')); // signup | confirm | login | forgot | reset
   const [f, setF] = useState({ email: '', password: '', code: '' });
   const [busy, setBusy] = useState(false);
+  // Back from Google's page, the browser can restore this page as it was left: busy, so every button stays locked.
+  useEffect(() => {
+    const back = (e) => { if (e.persisted) { setBusy(false); sessionStorage.removeItem('regift.google'); } };
+    addEventListener('pageshow', back);
+    return () => removeEventListener('pageshow', back);
+  }, []);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [fromSignup, setFromSignup] = useState(false);
