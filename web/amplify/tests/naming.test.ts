@@ -90,3 +90,9 @@ test('other things the photo looked like are offered as suggestions', () => {
   const r = nameFrom(labels([['Cookware', 97], ['Cooking Pan', 90, ['Cookware']], ['Cooker', 70, ['Appliance']]]), null, null);
   assert.ok(r.labels.includes('Cooker') && r.labels.includes('Cooking pan'));
 });
+
+test('a colour is never offered as a gift name', () => {
+  const r = nameFrom(labels([['Maroon', 90], ['Kettle', 70]]), null, null);
+  assert.equal(r.title, 'Kettle');
+  assert.ok(!r.labels.includes('Maroon'));
+});

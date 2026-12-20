@@ -5,7 +5,7 @@ import type { DetectDocumentTextCommandOutput } from '@aws-sdk/client-textract';
 import { brandOf, kindOf } from './vocab.ts';
 
 // Labels that describe the scene or a broad family, never the gift itself.
-export const NOT_ITEM = /^(product|box|indoors|electronics|device|electrical device|appliance|machine|furniture|text|cardboard|carton|package|package delivery|packaging and labeling|label|white background|person|people|human|animal|bird|flying|art|beverage|coffee|food|weapon|gun|transportation|vehicle|aircraft|bottle|shaker|poster|advertisement|page|paper|qr code|disk|first aid|logo|symbol|trademark|business card|id cards|document|menu|flyer|brochure)$/i;
+export const NOT_ITEM = /^(product|box|indoors|electronics|device|electrical device|appliance|machine|furniture|text|cardboard|carton|package|package delivery|packaging and labeling|label|white background|person|people|human|animal|bird|flying|art|beverage|coffee|food|weapon|gun|transportation|vehicle|aircraft|bottle|shaker|poster|advertisement|page|paper|qr code|disk|first aid|logo|symbol|trademark|business card|id cards|document|menu|flyer|brochure|red|maroon|crimson|blue|navy blue|green|yellow|orange|purple|violet|pink|magenta|brown|black|white|grey|gray|beige|cyan|turquoise|gold|silver|color|colour)$/i; // colours describe a gift, never name it
 // Rekognition's word → what someone would call it in a listing.
 const VESSEL = /^(cooking pan|frying pan|pan|pot|cooking pot|bowl|plate|cup|jar|bottle|container|dish|tray|lid)$/i;
 const RENAME: Record<string, string> = {

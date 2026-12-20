@@ -7,7 +7,7 @@ import { HeadObjectCommand, S3Client } from '@aws-sdk/client-s3';
 // closely when it arrives. It never blocks a handover: a photo can be dim or half-packed, so people still decide.
 
 // Things in almost any photo, which say nothing about which gift it is.
-const GENERIC = /^(product|box|indoors|electronics|device|electrical device|appliance|machine|furniture|text|cardboard|carton|package|package delivery|packaging and labeling|label|white background|person|people|human|adult|man|woman|male|female|boy|girl|child|hand|finger|arm|body part|table|tabletop|desk|floor|flooring|wall|room|shelf|wood|plywood|hardwood|plastic|paper|page|home decor|interior design|photography|art|logo|symbol|trademark|shadow|light|lighting|pattern|texture|rectangle|cushion|blanket|bed|couch|linen|bag|plastic bag|tape|bubble wrap)$/i;
+const GENERIC = /^(product|box|indoors|electronics|device|electrical device|appliance|machine|furniture|text|cardboard|carton|package|package delivery|packaging and labeling|label|white background|person|people|human|adult|man|woman|male|female|boy|girl|child|hand|finger|arm|body part|table|tabletop|desk|floor|flooring|wall|room|shelf|wood|plywood|hardwood|plastic|paper|page|home decor|interior design|photography|art|logo|symbol|trademark|shadow|light|lighting|pattern|texture|rectangle|cushion|blanket|bed|couch|linen|bag|plastic bag|tape|bubble wrap|red|maroon|crimson|blue|navy blue|green|yellow|orange|purple|violet|pink|magenta|brown|black|white|grey|gray|beige|cyan|turquoise|gold|silver|color|colour)$/i; // two red things are not the same gift
 
 export type ProofCheck = { verdict: 'match' | 'differs' | 'unsure'; shared: string[]; at: string };
 

@@ -1441,7 +1441,7 @@ function AddressStep({ a, side, them, place, savePlace, answer, purpose }) {
   const shared = a[`${side}Pin`];
   const use = async (p) => {
     if (p !== place) await savePlace(p);
-    if (purpose === 'deliver') answer(a, { [`${side}Pin`]: p.pin }, `Delivery booked to your saved address. ${them} sees only the PIN code.`);
+    if (purpose === 'deliver') answer(a, { [`${side}Pin`]: p.pin }, `Delivery address saved. ${them} sees only the PIN code.`);
     setEditing(false);
   };
   if (purpose === 'deliver' && shared) {
