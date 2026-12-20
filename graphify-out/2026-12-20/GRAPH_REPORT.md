@@ -1,7 +1,7 @@
 # Graph Report - aws hackathon  (2026-12-20)
 
 ## Corpus Check
-- 72 files · ~80,709 words
+- 72 files · ~80,722 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 
@@ -62,7 +62,7 @@
 7. `Winter pixel-snow website design reference sheet` - 19 edges
 8. `SendStep()` - 18 edges
 9. `Handover()` - 17 edges
-10. `reducedMotion()` - 17 edges
+10. `legsOf()` - 17 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `Hero status tag (gift-tag status card)` --references--> `Live()`  [AMBIGUOUS]
@@ -73,8 +73,8 @@
   PLAN.md → web/src/App.jsx
 - `Empty states with cut-out image` --references--> `Empty()`  [INFERRED]
   DESIGN.md → web/src/App.jsx
-- `Motion fallbacks (reduced motion, mobile, no WebGL)` --references--> `reducedMotion()`  [INFERRED]
-  DESIGN.md → web/src/motion.js
+- `WebGL hero: the gift that leans toward you` --references--> `HeroScene()`  [INFERRED]
+  DESIGN.md → web/src/HeroScene.jsx
 
 ## Import Cycles
 - None detected.

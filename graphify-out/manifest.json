@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "web/src/App.jsx": {
-    "mtime": 1797766485.7785602,
-    "seen": 1797766521.8503888,
-    "ast_hash": "120803c9f9dd562717d62fb0fe1fa0cf",
+    "mtime": 1797770462.6481082,
+    "seen": 1797770511.4695494,
+    "ast_hash": "68f06d1064a4b8d47510437a80780ba6",
     "semantic_hash": ""
   },
   "web/src/HeroScene.jsx": {
@@ -66,9 +66,9 @@
     "semantic_hash": ""
   },
   "web/src/styles.css": {
-    "mtime": 1797765273.0847561,
-    "seen": 1797765414.606857,
-    "ast_hash": "6978a71869f8a604428aaf46702c3782",
+    "mtime": 1797770462.6481082,
+    "seen": 1797770511.4695494,
+    "ast_hash": "1adcf1911a55b19298a9a41c1d65aab6",
     "semantic_hash": ""
   },
   "web/vite.config.js": {
@@ -174,9 +174,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797756208.781996,
-    "seen": 1797756236.7781737,
-    "ast_hash": "fd7e7061c31452511f977ec59e349da3",
+    "mtime": 1797770462.6638975,
+    "seen": 1797770511.4695494,
+    "ast_hash": "57e1f1f8024ebc24f667e88dc10afd92",
     "semantic_hash": ""
   },
   "web/amplify/functions/courier-bridge/handler.ts": {

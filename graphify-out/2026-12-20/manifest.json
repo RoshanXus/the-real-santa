@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "web/src/App.jsx": {
-    "mtime": 1797765265.698392,
-    "seen": 1797765414.606857,
-    "ast_hash": "5b720d62d812a678ee3288a49ae14b94",
+    "mtime": 1797766485.7785602,
+    "seen": 1797766521.8503888,
+    "ast_hash": "120803c9f9dd562717d62fb0fe1fa0cf",
     "semantic_hash": ""
   },
   "web/src/HeroScene.jsx": {
@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "web/amplify/data/resource.ts": {
-    "mtime": 1797763363.6986377,
-    "seen": 1797765414.606857,
-    "ast_hash": "bf5483e8130362d92f6b7b068136eb6d",
+    "mtime": 1797766476.4696572,
+    "seen": 1797766521.8503888,
+    "ast_hash": "8b69ff7ca99282259c8800190590f742",
     "semantic_hash": ""
   },
   "web/amplify/package.json": {

@@ -390,7 +390,6 @@ h2:has(+ .browse-bar) { margin-bottom: 16px; }
 .scout small { flex: 1 1 200px; line-height: 1.4; }
 .scout small.error { color: var(--sindoor); }
 .scout a { color: inherit; text-decoration: underline; }
-.scout .scout-helper { flex-basis: 100%; font-size: 13px; color: var(--pine); }
 /* Short phones hide form hints to fit one screen; the lookup's result or error must still show. */
 @media (max-width: 767px) and (max-height: 700px) { .scout small:not(.idle) { display: block; } }
 .deposit-lines { display: grid; gap: 4px; flex: 1 1 280px; }
