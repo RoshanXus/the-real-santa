@@ -66,9 +66,9 @@
     "semantic_hash": "8a91ecabc6c521a005c0eda07c49b633"
   },
   "web/src/styles.css": {
-    "mtime": 1797757332.2153118,
-    "seen": 1797757359.5143967,
-    "ast_hash": "f36c14c947887d937846d7b22c0a0bfb",
+    "mtime": 1797762283.6895418,
+    "seen": 1797762328.7993362,
+    "ast_hash": "17b3a9b6496add9010adbdf02ada6ae0",
     "semantic_hash": ""
   },
   "web/vite.config.js": {

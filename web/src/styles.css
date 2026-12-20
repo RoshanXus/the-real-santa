@@ -916,5 +916,11 @@ select:disabled { opacity: 0.5; cursor: not-allowed; }
 .deposit-why summary { cursor: pointer; font-weight: 600; color: var(--pine); }
 .deposit-why span { display: block; margin-top: 4px; }
 
-.hero-how { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; font-weight: 600; color: var(--pine); }
-.hero-how:hover { text-decoration: underline; }
+/* A quiet text link under the buttons: no resting underline, so it reads as a hint, not a third button. */
+.hero-how {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 20px; font-size: 15px; font-weight: 500;
+  color: var(--ink-soft); text-decoration: none;
+}
+.hero-how svg { transition: translate 0.2s; }
+.hero-how:hover { color: var(--pine); text-decoration: underline; text-underline-offset: 4px; }
+.hero-how:hover svg { translate: 3px 0; }
