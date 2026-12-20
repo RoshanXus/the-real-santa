@@ -640,7 +640,6 @@ export default function App() {
       </header>
 
       <main ref={main} id="app" className="wrap app" role="tabpanel" tabIndex={-1} aria-labelledby={`tab-${view}`}>
-        {syncError && <p className="notice sync-error" role="alert">{syncError}</p>}
         {view === 'browse' && <Browse available={available} card={card} city={account?.city} />}
         {view === 'list' && (signedUp
           ? <ListGift onAdd={(it) => { listGift(it); go('account'); }} />
@@ -671,6 +670,13 @@ export default function App() {
 
       {asking && <AskDialog item={asking.item} onSend={(note) => asking.send(asking.item, note)} onClose={() => setAsking(null)} />}
       {toast && <Toast key={toast.id} text={toast.text} onDone={() => setToast(null)} />}
+      {/* A failure pops up under the top bar, wherever you have scrolled: inline it was easy to miss. */}
+      {syncError && (
+        <div key={syncError} className="toast toast-error" role="alert">
+          <TriangleAlert size={18} aria-hidden="true" /><span>{syncError}</span>
+          <button type="button" onClick={() => setSyncError('')} aria-label="Close"><X size={16} /></button>
+        </div>
+      )}
       <footer className="footer">
         <div className="wrap footer-inner">
           <span className="logo">The Real Santa</span>

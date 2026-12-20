@@ -349,7 +349,10 @@ h2:has(+ .browse-bar) { margin-bottom: 16px; }
 .auth-links { font-size: 14px; color: var(--ink-soft); }
 .btn.google { gap: 10px; background: var(--card); }
 .btn.google:hover { background: var(--paper); }
-.sync-error { margin-bottom: 24px; }
+/* Errors use the toast's spot and shape, in warning colours, and stay until closed or fixed. */
+.toast.toast-error { background: #fdf1d6; color: var(--ink); border: 1.5px solid var(--sindoor); font-weight: 500; font-size: 15px; z-index: 31; text-wrap: pretty; }
+.toast.toast-error svg:first-child { color: var(--sindoor); flex: none; }
+.toast.toast-error button:hover { background: rgba(179, 48, 26, 0.1); }
 
 /* Swap progress: Proposed → Accepted → Sent → Done */
 .progress { display: flex; gap: 6px; flex-wrap: wrap; }
