@@ -85,8 +85,7 @@ The 12 gifts from Ananya, Rohan and the others belong to sample people who answe
 
 A plan, not yet tested with paying users.
 
-- **A small platform fee.** About ₹29 per person per swap, added to the pickup charge they already pay. Same-city pickups cost ₹59 to ₹119 today, so a swap still costs far less than buying the gift new.
-- **The courier margin.** Booking through a courier aggregator at business rates leaves a margin between what we pay and the standard rate.
+- **A slight platform fee** on each swap, added to the pickup charge people already pay. A swap still costs far less than buying the gift new.
 - **Deposits are never our money.** They sit with a licensed payment partner in escrow and go back to people when the swap ends. The fee is the only thing we keep.
 - **Where it starts.** One city, in the two weeks after Diwali or New Year, when unwanted gifts peak. I'm a hostel representative at IIT Hyderabad, so the first users come from college hostels and office Secret Santa groups, where one person can bring in fifty gifts.
 
