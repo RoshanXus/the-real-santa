@@ -8,6 +8,7 @@ Form closes at **midnight IST, 20 December 2026**. Needs: repo, writeup, demo vi
 - **One-line pitch:** Swap the gifts you won't use for ones you will, with a stranger you never have to trust: refundable deposits, one courier for both parcels, and an AI packing check on AWS.
 - **Live URL:** https://main.d36xtlg4z8wfey.amplifyapp.com
 - **Repo (public):** https://github.com/RoshanXus/the-real-santa
+- **Demo video:** https://youtu.be/A26TeU9ojRk
 - **Writeup:** https://github.com/RoshanXus/the-real-santa/blob/main/docs/WRITEUP.md (or paste the text of docs/WRITEUP.md)
 - **AWS services:** Amplify Hosting, Amplify Gen 2, Cognito, AppSync, DynamoDB, Lambda, API Gateway, Secrets Manager, SSM Parameter Store, EventBridge, S3, Rekognition, SES, CloudWatch, SNS, SQS (Bedrock built, account access pending)
 - **AI coding tools:** Claude Code (with subagents for QA, security, UI/UX and performance reviews), graphify

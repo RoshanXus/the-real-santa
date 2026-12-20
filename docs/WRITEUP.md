@@ -2,6 +2,7 @@
 
 **Live:** https://main.d36xtlg4z8wfey.amplifyapp.com
 **Code:** https://github.com/RoshanXus/the-real-santa
+**Demo video:** https://youtu.be/A26TeU9ojRk
 Winter Hacks (WeMakeDevs × AWS Builder Center), 17 to 20 December 2026. Built solo.
 
 ## The problem
