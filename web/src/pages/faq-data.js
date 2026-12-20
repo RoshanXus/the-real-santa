@@ -4,6 +4,7 @@ export const EMAIL = 'boraroshanraj@gmail.com';
 
 export const QA = [
   ['gifts', 'what', 'What is The Real Santa?', 'A place to swap gifts you won’t use for ones you will. We match people by who will use a gift, not by its price.'],
+  ['gifts', 'list', 'Can I swap something I have?', 'Yes, if a courier can carry it: a tumbler, a mug, a book, clothes, a toy, a gadget. Tap “List a gift” and add a photo, then ask for a gift you want. Its owner can pick yours in return.'],
   ['gifts', 'ask', 'How do I ask for a gift?', 'Tap “I want this”. The owner can offer a swap, give it free, or say no. Their answer shows in your Account.'],
   ['gifts', 'twice', 'Can I ask for the same gift twice?', 'No, just one request per gift. Tap “Asked” on the gift to cancel it.'],
   ['gifts', 'photo', 'Why did the form fill itself in?', 'When you add a photo, AI on AWS reads it and fills in the name and category. It can make mistakes: check each field and change anything.'],

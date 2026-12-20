@@ -70,7 +70,7 @@ flowchart LR
 | --- | --- | --- |
 | Security | Apps can only read a swap; every change goes through one Lambda that checks who's asking and which fields they may set. Signed courier reports (HMAC, 1-hour replay window) with the secret in Secrets Manager. Photo type, size and moderation checks. Addresses only reach the courier. | Per-user rate limits live in each Lambda's memory, so they slow abuse rather than cap it; a real launch adds AWS WAF on AppSync. A gift's owner can edit their own listing row, so availability and deposits are decided from the swap requests (server-written only), not from the listing. |
 | Reliability | Conditional writes on a revision number, so two people acting at once can't overwrite each other. Idempotent webhook and refunds (a refund is claimed before it's sent). Deposits are fixed when a swap is agreed; a problem report can be disputed, holding both deposits. A 5-minute sweep retries what failed, with a dead-letter queue and alarms. | Fine at demo scale; the sweep and profile lookups scan tables, which wants a DynamoDB index before real traffic. |
-| Operations | Every push builds, runs the 66 tests, then deploys (`amplify.yml`). Alarms email the team. | No tracing (X-Ray) or custom log retention yet. |
+| Operations | Every push builds, runs the 68 tests, then deploys (`amplify.yml`). Alarms email the team. | No tracing (X-Ray) or custom log retention yet. |
 | Cost | Everything is serverless and on-demand: idle costs close to nothing. | Bedrock calls would be the main cost; they're rate-limited per user. |
 | Performance | Mumbai region for Indian users; images shrunk in the browser before upload. | Bedrock runs in us-east-1, where web grounding is available. |
 
@@ -109,9 +109,9 @@ A plan, not something we've tested with users yet.
 
 ### Guide pages
 - **Santa's Swap Helper** ([PartyRock app](https://partyrock.aws/u/rosshhann/KRE760aWo1VY/Santa%27s-Swap-Helper), linked from List a gift): built on AWS PartyRock, it suggests what to swap a gift for, writes a listing note and guesses its price.
-- **Chat with Santa:** a floating button with Santa's face on every page opens a chat with a small **RAG agent** (`santa-help` Lambda). It retrieves the FAQ answers and swap steps that match the question (BM25 with synonyms), then has Amazon Nova 2 Lite on Bedrock write a short answer from only those, citing them. Anyone can ask, signed in or not (Cognito guest identities), a few questions a minute each. For now it returns the best-matching FAQ answer word for word, with its source.
+- **Chat with Santa:** a floating button with Santa's face on the FAQ page opens a chat with a small **RAG agent** (`santa-help` Lambda). It retrieves the FAQ answers and swap steps that match the question (BM25 with synonyms), then has Amazon Nova 2 Lite on Bedrock write a short answer from only those, citing them. Anyone can ask, signed in or not (Cognito guest identities), a few questions a minute each. For now it returns the best-matching FAQ answer word for word, with its source.
 - **How it works** (`/how.html`): the swap, the money and the refunds in five pictures, plus a "What if something goes wrong?" picker that shows what you pay and get back in each case.
-- **FAQ** (`/faq.html`): 28 short answers with search and topics.
+- **FAQ** (`/faq.html`): 29 short answers with search and topics.
 - **Privacy** (`/privacy.html`): what is collected, who sees it, and how to delete it.
 
 ### Handover: shipped, locked and checked at the door
@@ -200,7 +200,7 @@ npm run dev
 
 For Google login, the OAuth client's redirect URI is `https://<oauth domain from amplify_outputs.json>/oauth2/idpresponse`.
 
-Tests: `npm test` runs 66, covering the swap server's rules (who may make each move, that the app can't fake a payment, that a gift can be promised only once) against an in-memory DynamoDB stand-in, the packing-photo check, who gets which swap email, the matching and refund rules, the courier's signatures and forged pickup IDs, the photo lookup's guards, the box-text naming (recorded cases from real photos) and Chat with Santa's retrieval. `npm run check` adds the backend type-check. Every Amplify build runs the tests before deploying (and the deploy type-checks the backend): a failing test stops the deploy.
+Tests: `npm test` runs 68, covering the swap server's rules (who may make each move, that the app can't fake a payment, that a gift can be promised only once) against an in-memory DynamoDB stand-in, the packing-photo check, who gets which swap email, the matching and refund rules, the courier's signatures and forged pickup IDs, the photo lookup's guards, the box-text naming (recorded cases from real photos) and Chat with Santa's retrieval. `npm run check` adds the backend type-check. Every Amplify build runs the tests before deploying (and the deploy type-checks the backend): a failing test stops the deploy.
 
 ## Project layout
 

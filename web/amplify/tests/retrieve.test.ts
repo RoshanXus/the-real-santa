@@ -20,6 +20,8 @@ const cases: [string, string[]][] = [
   ['do I need a deposit for a free gift', ['freedeposit']],
   ['can I swap amazon gift cards', ['digital']],
   ['why did the form fill itself in', ['photo']],
+  ['i have a tumbler can i get a swap here', ['list']],
+  ['can I swap my mug', ['list']],
 ];
 
 for (const [q, ok] of cases) {

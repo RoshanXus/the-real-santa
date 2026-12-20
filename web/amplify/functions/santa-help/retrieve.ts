@@ -6,7 +6,8 @@ import { QA, STEPS } from '../../../src/pages/faq-data.js';
 export type Passage = { id: string; q: string; a: string };
 export const PASSAGES: Passage[] = [...QA, ...STEPS].map(({ id, q, a }: Passage) => ({ id, q, a }));
 
-const STOP = new Set('a an and are be but by can do does for from i if in is it its me my of on or so that the then there they this to was we will with you your'.split(' '));
+// "have", "here" and greetings carry no topic: "I have a tumbler, can I get a swap here?" must not match "Only swaps have deposits".
+const STOP = new Set('a an and any are be but by can do does for from got had has have hello here hey hi i if in is it its just me my of on or please so some that the then there they this to was we will with you your'.split(' '));
 // Words people use → the words the answers use.
 const SYNONYMS: Record<string, string[]> = {
   money: ['deposit', 'refund', 'pay'], cash: ['deposit', 'pay'], back: ['refund', 'return'], refund: ['back', 'deposit'],
@@ -15,6 +16,7 @@ const SYNONYMS: Record<string, string[]> = {
   lost: ['lose', 'courier'], delivery: ['courier', 'pickup', 'parcel'], ship: ['courier', 'parcel'], shipping: ['courier'],
   safe: ['safety', 'deposit', 'address'], address: ['courier', 'pin'], cancel: ['refund', 'pickup'], card: ['payment', 'pay'],
   upi: ['pay', 'refund'], login: ['sign'], signup: ['sign'], account: ['sign', 'email'], free: ['giveaway', 'deposit'],
+  trade: ['swap'], exchange: ['swap'], barter: ['swap'], sell: ['swap', 'list'], own: ['swap', 'list'], item: ['gift'], stuff: ['gift'],
   long: ['days', 'hours'], slow: ['days', 'working', 'when'], quick: ['days', 'when'], time: ['days', 'hours'], days: ['working'], photo: ['picture', 'packing'], cost: ['pay', 'price', 'fee'],
 };
 

@@ -14,7 +14,6 @@ import MoneyGuide, { openGuide } from './MoneyGuide';
 import MockCheckout from './MockCheckout';
 import Snow from './Snow';
 import Santa from './Santa';
-import SantaChat from './SantaChat';
 import {
   addGift, auth, authError, bookCourier, cloud, deleteAsk, demoReport, describeGift, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, saveState, sendAsk,
   updateAsk, saveAddress, watchAsks,
@@ -613,7 +612,6 @@ export default function App() {
 
       {asking && <AskDialog item={asking.item} onSend={(note) => asking.send(asking.item, note)} onClose={() => setAsking(null)} />}
       {toast && <Toast key={toast.id} text={toast.text} onDone={() => setToast(null)} />}
-      <SantaChat />
       <footer className="footer">
         <div className="wrap footer-inner">
           <span className="logo">The Real Santa</span>

@@ -1,17 +1,17 @@
 # Graph Report - aws hackathon  (2026-12-20)
 
 ## Corpus Check
-- 71 files · ~77,828 words
+- 71 files · ~77,945 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 
 ## Summary
-- 701 nodes · 1651 edges · 33 communities (24 shown, 9 thin omitted)
+- 701 nodes · 1648 edges · 33 communities (24 shown, 9 thin omitted)
 - Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 62 edges (avg confidence: 0.84)
 - Token cost: 90,190 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `07a1041a`
+- Built from commit: `744a2f9d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -51,7 +51,7 @@
 - typescript
 
 ## God Nodes (most connected - your core abstractions)
-1. `App()` - 50 edges
+1. `App()` - 49 edges
 2. `The Real Santa design spec` - 28 edges
 3. `journey()` - 23 edges
 4. `judge()` - 22 edges
@@ -59,8 +59,8 @@
 6. `The Real Santa - Winter Hacks 2026 plan` - 20 edges
 7. `Winter pixel-snow website design reference sheet` - 19 edges
 8. `SendStep()` - 18 edges
-9. `legsOf()` - 17 edges
-10. `Handover()` - 17 edges
+9. `Handover()` - 17 edges
+10. `legsOf()` - 17 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `Hero status tag (gift-tag status card)` --references--> `Live()`  [AMBIGUOUS]

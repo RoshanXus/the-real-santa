@@ -35,7 +35,7 @@ export default function Shell({ page, children }) {
         <span ref={bar} className="read-bar" aria-hidden="true" />
       </nav>
       <main className="page">{children}</main>
-      <SantaChat />
+      {page === 'faq' && <SantaChat />}
       <footer className="footer">
         <div className="wrap footer-inner">
           <span className="logo">The Real Santa</span>
