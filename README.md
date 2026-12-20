@@ -24,24 +24,51 @@ Everything runs on AWS in **Mumbai (ap-south-1)**. The site is hosted on **AWS A
 
 | Service | What it does here |
 | --- | --- |
-| **Amazon Cognito** | Sign-up and login: email + password with emailed confirmation codes, Google as an identity provider, password reset. |
+| **Amazon Cognito** | Sign-up and login: email + password with emailed confirmation codes, Google as an identity provider, password reset. A guest identity pool lets visitors browse and use Chat with Santa without an account. |
 | **AWS AppSync** (GraphQL) | The API the app reads and writes through, and its real-time subscriptions: requests, offers and handover steps reach the other person live. |
-| **Amazon DynamoDB** | Three tables. `UserState` (profile, wants, sample-community requests): owner-only. `Gift` (listings, with the owner's name and city, and the photo's S3 path): only the owner writes, every logged-in user reads. `Ask` (a request between two real users, with its swap offer and handover: addresses, proof, tracking, checks): readable and writable by exactly those two people. |
-| **AWS Lambda** | The swap server and courier bridge: every change to a swap goes through it as an AppSync mutation (checked, then written conditionally on the swap's revision). It books pickups with access to the private addresses, and receives the courier's signed webhook through API Gateway, writing each update through AppSync so it reaches both people live. A second function stands in for the courier company. |
+| **Amazon DynamoDB** | Three tables. `UserState` (profile, wants, sample-community requests): owner-only. `Gift` (listings, with the owner's name and city, and the photo's S3 path): only the owner writes, every logged-in user reads. `Ask` (a request between two real users, with its swap offer and handover: proof, tracking, checks, deposits, refunds): readable by exactly those two people, written only by the swap server. Addresses are never in it: each stays in its owner's profile and only the courier booking uses it. |
+| **AWS Lambda** | The swap server and courier bridge: every change to a swap goes through it as an AppSync mutation (checked, then written conditionally on the swap's revision). It books pickups with access to the private addresses, and receives the courier's signed webhook through API Gateway, writing each update through AppSync so it reaches both people live. A second function stands in for the courier company. Two more run the photo lookup (`gift-scout`) and Chat with Santa (`santa-help`). |
 | **Amazon API Gateway** | An HTTP API (`POST /courier`) in front of the courier webhook, rate-limited (10 requests a second, bursts of 20), so nobody can flood the swap server. Reports are signed and only good for an hour. Its address reaches the bridge through **SSM Parameter Store**. |
 | **AWS Secrets Manager** | The secret the courier and our server sign every message with: generated once, never seen by anyone, kept across deploys. |
 | **Amazon EventBridge** | A 5-minute schedule that books any paid-up swap whose courier booking failed, checks the payment gateway for payments made just before a tab was closed, and sends refunds that are due, so nothing waits for someone to reopen the app. |
-| **Amazon CloudWatch + Amazon SQS** | Error alarms on the swap server and the photo lookup; a dead-letter queue keeps any 5-minute sweep EventBridge couldn't deliver. |
+| **Amazon CloudWatch + Amazon SNS + Amazon SQS** | Alarms on the swap server, the photo lookup, the chat, the webhook's 5xx errors and the dead-letter queue, all sent to an SNS topic that emails the team. A 5-minute sweep that keeps failing (after Lambda's retry) lands in an SQS dead-letter queue. |
 | **Amazon S3** (Amplify Storage) | Gift photos and packing (proof-of-dispatch) photos, under `gifts/<your identity id>/`. Only you can upload or delete yours; logged-in users can view them through short-lived signed links. |
 | **Amazon Bedrock** | The photo lookup on the List a gift form, which runs as soon as a photo is added: Amazon Nova 2 Lite names the gift, its category and condition from the photo, then searches the web with Nova web grounding for its price in India and its weight, citing the pages it used. The weight picks the parcel size when it's sent. Called in us-east-1, where web grounding runs; the photo is sent, not stored. Also writes **Chat with Santa**'s answers (see below). |
 | **Amazon Rekognition** (+ **Amazon Textract**) | The same button while Bedrock is unavailable, in Mumbai: `DetectLabels` says what the object is, `DetectText` reads the brand, product name and size printed on its box, and the two are combined into a name like "Prestige Popular pressure cooker, 2 litre". Textract's `DetectDocumentText` runs alongside to read small print, once the account is cleared for it. The lister adds the price. `DetectModerationLabels` checks every photo and refuses unsafe ones. |
 | **AWS Amplify Hosting** | Builds and serves the site from this repo, with the backend deployed in the same pipeline ([`amplify.yml`](amplify.yml)). |
 
+```mermaid
+flowchart LR
+  user([Browser]) -->|site| hosting[Amplify Hosting]
+  user -->|sign in, Google| cognito[Cognito]
+  user -->|GraphQL + live updates| appsync[AppSync]
+  user -->|photos| s3[(S3)]
+  appsync --> ddb[(DynamoDB<br/>UserState, Gift, Ask)]
+  appsync -->|describeGift| scout[Lambda: gift-scout]
+  appsync -->|askSanta| help[Lambda: santa-help]
+  appsync -->|updateSwap, bookCourier| bridge[Lambda: courier bridge]
+  scout --> rek[Rekognition<br/>labels, text, moderation]
+  scout -.->|when allowed| bedrock[Bedrock Nova 2 Lite<br/>+ web grounding]
+  help -.->|when allowed| bedrock
+  bridge -->|conditional writes| appsync
+  bridge -->|book pickup| courier[Lambda: courier stand-in]
+  courier -->|signed report| apigw[API Gateway<br/>POST /courier]
+  apigw --> bridge
+  bridge --- secrets[Secrets Manager<br/>+ SSM Parameter Store]
+  sched[EventBridge<br/>every 5 min] --> bridge
+  bridge -.->|failed sweep| dlq[(SQS DLQ)]
+  alarms[CloudWatch alarms] --> sns[SNS email]
 ```
-app ──updateSwap / bookCourier (AppSync)──▶ courier bridge (Lambda) ──booking──▶ courier (stand-in Lambda)
- ▲                                             │              ▲                      │
- └──── live update (AppSync) ◀── writes ◀──────┘              └──── signed webhook ◀─┘  (picked up … delivered)
-```
+
+### Well-Architected, honestly
+
+| Pillar | What's in place | Known limits |
+| --- | --- | --- |
+| Security | Apps can only read a swap; every change goes through one Lambda that checks who's asking and which fields they may set. Signed courier reports (HMAC, 1-hour replay window) with the secret in Secrets Manager. Photo type, size and moderation checks. Addresses only reach the courier. | Per-user rate limits live in each Lambda's memory, so they slow abuse rather than cap it; a real launch adds AWS WAF on AppSync. Gift availability (`taken`) is set by the owner's app, not the server. |
+| Reliability | Conditional writes on a revision number, so two people acting at once can't overwrite each other. Idempotent webhook and refunds (a refund is claimed before it's sent). A 5-minute sweep retries what failed, with a dead-letter queue and alarms. | Fine at demo scale; the sweep and profile lookups scan tables, which wants a DynamoDB index before real traffic. |
+| Operations | Every push builds, runs the 52 tests, then deploys (`amplify.yml`). Alarms email the team. | No tracing (X-Ray) or custom log retention yet. |
+| Cost | Everything is serverless and on-demand: idle costs close to nothing. | Bedrock calls would be the main cost; they're rate-limited per user. |
+| Performance | Mumbai region for Indian users; images shrunk in the browser before upload. | Bedrock runs in us-east-1, where web grounding is available. |
 
 Without AWS (no `amplify_outputs.json`), the app runs in local mode, with accounts saved on the device, so it works offline.
 

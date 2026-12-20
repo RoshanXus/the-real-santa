@@ -47,7 +47,7 @@ export async function profileOf(sub: string | null) {
 }
 
 const FIELDS = `id giftId giftTitle giftOwner ownerName asker askerName askerCity note status offerId offerTitle giftKind offerKind
-  askerAddress ownerAddress ownerProof ownerCourier ownerTracking ownerCode ownerSentAt askerProof askerCourier askerTracking
+  ownerProof ownerCourier ownerTracking ownerCode ownerSentAt askerProof askerCourier askerTracking
   askerCode askerSentAt askerGot askerIssue ownerGot ownerIssue ownerShip askerShip askerPin ownerPin askerDeposit ownerDeposit
   ownerRefund askerRefund ownerPayout askerPayout courier rev parties createdAt updatedAt`;
 // Every field comes back: the apps' live updates carry exactly what the write selects, so nothing may be left out.

@@ -98,6 +98,9 @@ function paymentsOf(a: any, legs: any[], side: Side) {
 // Once the money side is final, refund each person what's theirs to the card or UPI account they paid with (the same
 // rules the app shows, see settle in shipping.js). Safe to run again: each payment is refunded only up to its share,
 // counting what was already refunded, and a side is marked done once its refunds went through.
+// A run first claims a side on the request (a conditional write), so a webhook and the 5-minute sweep arriving at the
+// same moment can't both send the same refund. A claim left by a run that crashed can be taken over after 10 minutes.
+const CLAIM_MS = 10 * 60_000;
 export async function payBack(askId: string) {
   const a = await getAsk(askId);
   if (!a) return;
@@ -108,6 +111,13 @@ export async function payBack(askId: string) {
   if (!paymentsOf(a, legs, 'owner').length && !paymentsOf(a, legs, 'asker').length) return;
   for (const side of ['owner', 'asker'] as Side[]) {
     if (parse((a as any)[`${side}Refund`])?.at) continue;
+    const token = crypto.randomUUID();
+    const claimed = await change(askId, (b) => {
+      const r = parse(b[`${side}Refund`]);
+      if (r?.at || (r?.claim && Date.now() - r.claimedAt < CLAIM_MS)) return null;
+      return { [`${side}Refund`]: JSON.stringify({ claim: token, claimedAt: Date.now() }) };
+    });
+    if (parse(claimed[`${side}Refund`])?.claim !== token) continue; // another run has it
     const { refund } = owed(settle(a, legs, side, j));
     const payments = paymentsOf(a, legs, side);
     let left = refund;
@@ -119,6 +129,6 @@ export async function payBack(askId: string) {
       left -= share;
     }
     const via = razorpayOn ? 'razorpay' : 'demo';
-    await change(askId, (b) => (parse(b[`${side}Refund`])?.at ? null : { [`${side}Refund`]: JSON.stringify({ amount: refund, sent, via, at: now() }) }));
+    await change(askId, (b) => (parse(b[`${side}Refund`])?.claim !== token ? null : { [`${side}Refund`]: JSON.stringify({ amount: refund, sent, via, at: now() }) }));
   }
 }

@@ -2,7 +2,11 @@ import { Duration, Stack } from 'aws-cdk-lib';
 import { defineBackend } from '@aws-amplify/backend';
 import { Rule, RuleTargetInput, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
-import { Alarm, ComparisonOperator, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
+import { Alarm, ComparisonOperator, TreatMissingData, type IMetric } from 'aws-cdk-lib/aws-cloudwatch';
+import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
+import { Topic } from 'aws-cdk-lib/aws-sns';
+import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
+import { SqsDestination } from 'aws-cdk-lib/aws-lambda-destinations';
 import { Queue } from 'aws-cdk-lib/aws-sqs';
 import { CfnStage, HttpApi, HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
@@ -56,22 +60,31 @@ mock.grantInvoke(bridge);
 
 // Every 5 minutes the bridge books any swap whose payments are in but whose booking didn't go through, so a failed
 // booking is retried even when both people have closed the app.
-// A sweep EventBridge couldn't deliver after retries lands in a dead-letter queue instead of vanishing.
+// A sweep that keeps failing (after Lambda's retry) or that EventBridge couldn't deliver lands in a dead-letter queue
+// instead of vanishing. Only the sweep calls the bridge asynchronously, so this catches nothing else.
 const sweepDlq = new Queue(Stack.of(bridge), 'CourierSweepDLQ', { retentionPeriod: Duration.days(4) });
+bridge.configureAsyncInvoke({ retryAttempts: 1, onFailure: new SqsDestination(sweepDlq) });
 new Rule(Stack.of(bridge), 'CourierBookingSweep', {
   schedule: Schedule.rate(Duration.minutes(5)),
   targets: [new LambdaFunction(bridge, { event: RuleTargetInput.fromObject({ sweep: true }), deadLetterQueue: sweepDlq, retryAttempts: 2 })],
 });
 
-// Alarms on errors, so a broken swap server or photo lookup shows up in CloudWatch instead of in a user's face.
-for (const [id, fn] of [['CourierBridgeErrors', bridge], ['GiftScoutErrors', backend.giftScout.resources.lambda]] as const) {
-  new Alarm(Stack.of(fn), id, {
-    metric: fn.metricErrors({ period: Duration.minutes(5) }),
-    threshold: 3, evaluationPeriods: 1, comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-    treatMissingData: TreatMissingData.NOT_BREACHING,
-    alarmDescription: `${id}: 3 or more failed invocations in 5 minutes`,
-  });
-}
+// Alarms, so a broken swap server, photo lookup, help chat or courier webhook reaches the team instead of a user.
+// Each one posts to an SNS topic; set ALERT_EMAIL in the Amplify build's environment to get them by email
+// (AWS sends a confirmation link first). The address stays out of the repo.
+const ops = backend.createStack('monitoring');
+const alerts = new Topic(ops, 'Alerts', { displayName: 'The Real Santa alerts' });
+if (process.env.ALERT_EMAIL) alerts.addSubscription(new EmailSubscription(process.env.ALERT_EMAIL));
+const alarm = (id: string, metric: IMetric, threshold: number, what: string) => new Alarm(ops, id, {
+  metric, threshold, evaluationPeriods: 1, comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+  treatMissingData: TreatMissingData.NOT_BREACHING, alarmDescription: what,
+}).addAlarmAction(new SnsAction(alerts));
+const fiveMin = { period: Duration.minutes(5) };
+alarm('CourierBridgeErrors', bridge.metricErrors(fiveMin), 3, 'Swap server: 3 or more failed runs in 5 minutes');
+alarm('GiftScoutErrors', backend.giftScout.resources.lambda.metricErrors(fiveMin), 3, 'Photo lookup: 3 or more failed runs in 5 minutes');
+alarm('SantaHelpErrors', backend.santaHelp.resources.lambda.metricErrors(fiveMin), 3, 'Chat with Santa: 3 or more failed runs in 5 minutes');
+alarm('CourierWebhook5xx', courierApi.metricServerError(fiveMin), 3, 'Courier webhook: 3 or more server errors in 5 minutes');
+alarm('SweepDeadLetters', sweepDlq.metricApproximateNumberOfMessagesVisible(fiveMin), 1, 'A booking sweep failed for good: see the dead-letter queue');
 
 // Photo → listing calls Amazon Nova on Bedrock, with web grounding (a system tool, US regions only) for live prices.
 // Nova 2 Lite runs through the US cross-region inference profile, so it may run in any of its US regions.

@@ -77,6 +77,12 @@ export default function App() {
   const lastSaved = useRef('');
   const [view, setView] = useState('browse');
   const [notice, setNotice] = useState(''); // why we sent you to sign up
+  // A gift filled in before signing up: kept in sessionStorage (it survives the trip to Google) and listed once you're in.
+  const [draft, setDraft] = useState(() => { try { return JSON.parse(sessionStorage.getItem('regift.draft')); } catch { return null; } });
+  const keepDraft = (it) => {
+    try { if (it) sessionStorage.setItem('regift.draft', JSON.stringify(it)); else sessionStorage.removeItem('regift.draft'); } catch { /* too big to keep: it stays for this visit */ }
+    setDraft(it);
+  };
   const [toast, setToast] = useState(null); // short confirmation after login, sign-up or log out
   const say = (text) => setToast({ text, id: Date.now() });
   const [gl, setGl] = useState(false);
@@ -466,6 +472,13 @@ export default function App() {
     const already = item && (item.real ? myAsks.has(item.id) || sending.has(item.id) : requests[item.id]);
     if (item && !already) setTimeout(() => setAsking({ item, send: item.real ? askReal : pending.kind === 'want' ? want : request }), 900);
   }, [signedUp]);
+  useEffect(() => {
+    if (!signedUp || !draft) return;
+    listGift(draft);
+    say(`Your ${draft.title} is listed.`);
+    keepDraft(null);
+    go('account');
+  }, [signedUp]);
   const card = {
     wants, requests, swapFor, me: people[0], onSwap: showSwap, asked: myAsks, sending, unask: dropAsk,
     req: { request: askFor('request'), want: askFor('want'), cancelRequest, dropWant },
@@ -570,7 +583,11 @@ export default function App() {
         {syncError && <p className="notice sync-error" role="alert">{syncError}</p>}
         {view === 'list' && (signedUp
           ? <ListGift onAdd={(it) => { listGift(it); go('account'); }} />
-          : signUpView('Create your account to list a gift.'))}
+          : draft ? <>
+            {signUpView(`Your ${draft.title.toLowerCase()} is ready. Create your account to list it.`)}
+            <p className="draft-back"><button type="button" className="btn quiet sm" onClick={() => setDraft(null)}>Change the gift first</button></p>
+          </>
+          : <ListGift guest start={JSON.parse(sessionStorage.getItem('regift.draft') ?? 'null')} onAdd={(it) => { keepDraft(it); go('list'); }} />)}
         {view === 'account' && (signedUp ? (
           <Account account={account} setAccount={setAccount} wants={wants} setWants={setWants} dropWant={dropWant}
             email={user?.signInDetails?.loginId ?? who.email} onLogOut={cloud ? logOut : null}
@@ -679,6 +696,18 @@ function Toast({ text, onDone }) {
   );
 }
 
+// Arrow keys (and Home/End) move between tabs and open the one they land on; Tab leaves the row.
+const tabKeys = (e) => {
+  const all = [...e.currentTarget.querySelectorAll('[role="tab"]')];
+  const i = all.indexOf(document.activeElement);
+  const j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+  if (i < 0 || j === undefined) return;
+  e.preventDefault();
+  const next = all[(j + all.length) % all.length];
+  next.focus();
+  next.click();
+};
+
 function Tabs({ tabs, view, go }) {
   const track = useRef(null);
   const pill = useRef(null);
@@ -694,10 +723,10 @@ function Tabs({ tabs, view, go }) {
     return () => removeEventListener('resize', onResize);
   }, [view, counts]);
   return (
-    <div className="tabs" role="tablist" ref={track}>
+    <div className="tabs" role="tablist" aria-label="Sections" ref={track} onKeyDown={tabKeys}>
       <span className="tab-pill" ref={pill} aria-hidden="true" />
       {tabs.map(([id, label, n]) => (
-        <button key={id} role="tab" aria-selected={view === id} onClick={() => go(id)}>
+        <button key={id} role="tab" aria-selected={view === id} tabIndex={view === id ? 0 : -1} onClick={() => go(id)}>
           {label}{n > 0 && <span className="count">{n}</span>}
         </button>
       ))}
@@ -771,9 +800,13 @@ const blank = {
 };
 const NOTE_MAX = 200;
 
-function ListGift({ onAdd }) {
-  const [form, setForm] = useState(blank);
-  const [photo, setPhoto] = useState(null);
+// A guest can fill it all in: the gift is kept while they sign up. The photo lookup needs an account, so it waits.
+function ListGift({ onAdd, guest = false, start = null }) {
+  const [form, setForm] = useState(() => (start ? {
+    ...blank, title: start.title, category: start.category, condition: start.condition, price: String(start.value?.[0] ?? ''),
+    giveaway: start.giveaway, note: start.note ?? '', weightKg: start.weightKg,
+  } : blank));
+  const [photo, setPhoto] = useState(start?.photo ?? null);
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState(false);
   const [scout, setScout] = useState({ busy: false, found: null, error: '' });
@@ -795,7 +828,7 @@ function ListGift({ onAdd }) {
       if (big.length > 950_000) big = small;
       setPhoto(small);
       setError('');
-      if (cloud) lookUp(big); // straight away: the form fills itself in while the person looks at the photo
+      if (cloud && !guest) lookUp(big); // straight away: the form fills itself in while the person looks at the photo
     } catch {
       setError("Couldn't read that photo. Try a JPG or PNG.");
     }
@@ -873,7 +906,7 @@ function ListGift({ onAdd }) {
         </label>
         <label className="field list-note">
           <span className="label">A note for whoever gets it (optional)</span>
-          <textarea rows={2} maxLength={NOTE_MAX} value={form.note} onChange={set('note')} aria-label="A note for whoever gets it (optional)"
+          <textarea rows={2} maxLength={NOTE_MAX} value={form.note} onChange={set('note')}
             placeholder="Note (optional), e.g. still in the box" />
           <small>{form.note.length}/{NOTE_MAX}</small>
         </label>
@@ -896,14 +929,14 @@ function ListGift({ onAdd }) {
           <Field label="About what it cost (₹)" span={3}>
             <input required type="number" min="0" inputMode="numeric" value={form.price} onChange={set('price')} placeholder="e.g. 1500" />
           </Field>
-          {cloud && <Scout photo={photo} scout={scout} />}
+          {cloud && <Scout photo={photo} scout={scout} guest={guest} />}
         </div>
         <div className="list-foot">
           <label className="check">
             <input type="checkbox" checked={form.giveaway} onChange={set('giveaway')} />
             Give it away free
           </label>
-          <button className="btn primary">List gift</button>
+          <button className="btn primary">{guest ? 'Next: create account' : 'List gift'}</button>
         </div>
       </form>
     </section>
@@ -914,7 +947,7 @@ function ListGift({ onAdd }) {
 const SWAP_HELPER = 'https://partyrock.aws/u/rosshhann/KRE760aWo1VY/Santa%27s-Swap-Helper';
 
 // What the photo lookup did, and that it can be wrong. It runs by itself as soon as a photo is added.
-function Scout({ photo, scout }) {
+function Scout({ photo, scout, guest }) {
   const f = scout.found;
   const by = f?.via === 'bedrock' ? 'Amazon Bedrock' : 'Amazon Rekognition';
   return (
@@ -926,6 +959,7 @@ function Scout({ photo, scout }) {
             {f.priced !== 'none' && f.lo > 0 && <> Price new {f.priced === 'web' ? 'online' : '(rough)'}: {rupees([f.lo, f.hi])}{f.weightKg ? `, about ${f.weightKg} kg` : ''}
               {f.sources?.length > 0 && <>, from {f.sources.map((src, i) => <Fragment key={src.url}>{i > 0 && ', '}<a href={src.url} target="_blank" rel="noreferrer">{src.title}</a></Fragment>)}</>}.</>}</>
           : scout.busy ? 'Reading your photo…'
+          : guest ? 'Fill it in, then create your account to list it. With an account, AI fills this in from your photo.'
           : photo ? 'Add another photo to fill this in again.' : 'Add a photo of the front of the box, close up: AI fills in the rest.')}
       </small>
       <a className="scout-helper" href={SWAP_HELPER} target="_blank" rel="noreferrer">Not sure what to ask for? Try Santa's Swap Helper (AI on AWS PartyRock)</a>
@@ -1086,7 +1120,7 @@ function TrackLink({ courier, tracking }) {
 
 // --- Handover: agreed gifts are sent, not met for. Each leg is one gift going one way:
 // the owner sends the gift to the asker; in a swap the asker also sends their offer to the owner.
-// Field names follow the sender's side (ownerSentAt, askerProof…) and the receiver's (askerAddress, ownerGot…).
+// Field names follow the sender's side (ownerSentAt, askerProof…) and the receiver's (askerGot, ownerIssue…).
 function legs(a, me) {
   const gift = { from: 'owner', to: 'asker', id: a.giftId, title: a.giftTitle, kind: a.giftKind };
   const offer = { from: 'asker', to: 'owner', id: a.offerId, title: a.offerTitle, kind: a.offerKind };
@@ -1614,8 +1648,8 @@ function Outcome({ a, j, all, mySide, other, them, send, receive, answer }) {
           {lines.map((l) => <li key={l.text}><span>{l.text}</span><b className={l.amount < 0 ? 'neg' : ''}>{l.amount ? `${l.amount < 0 ? '−' : '+'}${rs(l.amount)}` : ''}</b></li>)}
         </ul>
       )}
-      {gateway && refund?.amount > 0 && <p className="leg-state ok"><PackageCheck size={16} /> {rs(refund.amount)} refunded to the card or UPI you paid with. Banks take 5–7 working days.</p>}
-      {gateway && !refund && moneyFinal(j) && lines.some((l) => l.kind === 'back') && <p className="meta">Sending your refund…</p>}
+      {gateway && refund?.at && refund.amount > 0 && <p className="leg-state ok"><PackageCheck size={16} /> {rs(refund.amount)} refunded to the card or UPI you paid with. Banks take 5–7 working days.</p>}
+      {gateway && !refund?.at && moneyFinal(j) && lines.some((l) => l.kind === 'back') && <p className="meta">Sending your refund…</p>}
       {gateway && !moneyFinal(j) && lines.some((l) => l.kind === 'back') && <p className="meta">Refunds go out once {j.dispute ? 'the problem is sorted out' : 'every parcel is back home'}.</p>}
       {payout > 0 && moneyFinal(j) && (sentTo
         ? <p className="leg-state ok"><PackageCheck size={16} /> {rs(sentTo.amount)} from {them}'s deposit goes to {sentTo.upi} in 5–7 working days.</p>
@@ -1879,7 +1913,7 @@ function GiftCard({ it, card }) {
   return (
     <article className="tag item" data-reveal>
       {it.giveaway && <span className="sticker">Free</span>}
-      <Thumb item={it} />
+      <Thumb item={it}>{!it.real && <span className="sample-tag" title="An example gift: its owner is not a real person">Sample</span>}</Thumb>
       <h3>{it.title}</h3>
       <p className="meta">{o.name} · {o.city}</p>
       <ItemMeta it={it} />
@@ -2073,9 +2107,9 @@ function CloudAuth({ notice, onSignedIn }) {
     <AuthShell title={title} santa={{ ...santa, shake }}>
       <form ref={form} className="panel signup auth-card" onSubmit={submit} data-reveal>
         {(mode === 'signup' || mode === 'login') && (
-          <div className="seg" role="tablist" aria-label="Log in or sign up">
+          <div className="seg" role="tablist" aria-label="Log in or sign up" onKeyDown={tabKeys}>
             {[['login', 'Log in'], ['signup', 'Sign up']].map(([m, label]) => (
-              <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => to(m)}>{label}</button>
+              <button key={m} type="button" role="tab" aria-selected={mode === m} tabIndex={mode === m ? 0 : -1} onClick={() => to(m)}>{label}</button>
             ))}
           </div>
         )}
@@ -2347,11 +2381,12 @@ function Empty({ img, text, action, onClick }) {
   );
 }
 
-function Thumb({ item, small, tiny }) {
+function Thumb({ item, small, tiny, children }) {
   const Icon = ICONS[item.category] ?? Gift;
   return (
     <div className={`thumb ${small ? 'small' : ''} ${tiny ? 'tiny' : ''}`}>
       {item.photo ? <Photo src={item.photo} /> : <Icon size={tiny ? 18 : small ? 28 : 40} strokeWidth={1.5} />}
+      {children}
     </div>
   );
 }

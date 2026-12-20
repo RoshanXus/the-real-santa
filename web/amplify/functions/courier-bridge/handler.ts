@@ -11,7 +11,7 @@ import { askFor, removeAsk, updateSwap } from './swap';
 // Our server for requests and the courier. Ways in:
 // - AppSync mutations from the apps: askFor, updateSwap, removeAsk (swap.ts), payStart and payCheck (pay.ts, Razorpay),
 //   bookCourier and demoReport: the apps can only read requests, so every change is checked here first.
-// - the webhook (this function's URL): the courier reports each parcel's progress, signed. Each report is written to
+// - the webhook (POST /courier on API Gateway): the courier reports each parcel's progress, signed. Each report is written to
 //   the request through AppSync, so both people's apps update live. The answer tells the courier when to stop.
 // - a schedule, every 5 minutes: books any swap whose booking failed, checks payments made with the tab then closed,
 //   and sends refunds that are due (see sweep).
@@ -104,29 +104,34 @@ async function bookSoon(askId: string, sub: string | null) {
 
 // Every 5 minutes: books any fully paid swap with no booking, finishes swaps whose check time passed without a
 // problem, and makes sure called-off swaps have their returns ordered.
+// Each step is tried for every request even when one fails; failures are counted, and the run then fails as a whole so
+// it shows in the error alarm, is retried, and lands in the dead-letter queue if it keeps failing.
 async function sweep() {
   let booked = 0;
+  let failed = 0;
+  const fail = (what: string, id: string) => (err: any) => { failed++; console.warn(what, id, err?.message); };
   let nextToken: string | null | undefined = null;
   do {
     const res: any = await client.models.Ask.list({ filter: { or: ['accepted', 'given', 'done', 'cancelled'].map((s) => ({ status: { eq: s } })) } as any, limit: 1000, nextToken });
     for (const a of res.data) {
       const phase = journey(a, legsOf(a)).phase;
       // Paid, then closed the tab before the app could check: ask Razorpay.
-      for (const field of pendingOrders(a)) await payCheck(a.id, field, null).then(async (r) => { if (r === 'paid') await settleUp(a.id, null); }).catch(() => {});
+      for (const field of pendingOrders(a)) await payCheck(a.id, field, null).then(async (r) => { if (r === 'paid') await settleUp(a.id, null); }).catch(fail('Payment check failed', a.id));
       // Refunds due and not sent yet (say Razorpay was down when the swap ended).
-      if (!(parse(a.ownerRefund)?.at && parse(a.askerRefund)?.at)) await payBack(a.id).catch((err) => console.warn('Refund failed', a.id, err?.message));
+      if (!(parse(a.ownerRefund)?.at && parse(a.askerRefund)?.at)) await payBack(a.id).catch(fail('Refund failed', a.id));
       // Nobody reported a problem in time: the swap is finished.
       if (phase === 'done') {
-        await change(a.id, (b) => (b.status !== 'done' && journey(b, legsOf(b)).phase === 'done' ? { status: 'done' } : null)).catch(() => {});
+        await change(a.id, (b) => (b.status !== 'done' && journey(b, legsOf(b)).phase === 'done' ? { status: 'done' } : null)).catch(fail('Finishing failed', a.id));
         continue;
       }
       // Called off: make sure the courier was asked to send the collected parcels back.
-      if (phase === 'pickup-failed' || phase === 'refused') { await orderReturns(a.id).catch(() => {}); continue; }
+      if (phase === 'pickup-failed' || phase === 'refused') { await orderReturns(a.id).catch(fail('Return order failed', a.id)); continue; }
       if (parse(a.courier)?.pickupId || phase !== 'pickup') continue;
       if (await bookSoon(a.id, null)) booked++;
     }
     nextToken = res.nextToken;
   } while (nextToken);
+  if (failed) throw new Error(`Sweep: ${failed} step(s) failed, ${booked} booked`);
   return { booked };
 }
 

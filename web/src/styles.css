@@ -253,6 +253,8 @@ input:not([type='checkbox']):focus, select:focus, textarea:focus { outline: none
 .photo-blur { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover; filter: blur(22px) saturate(1.15); opacity: 0.85; }
 .nowrap { white-space: nowrap; }
 .meta { font-size: 14px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.sample-tag { position: absolute; top: 8px; right: 8px; padding: 2px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ink-soft); }
+.draft-back { text-align: center; margin-top: 12px; }
 .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 button.pill { border: 0; font-family: inherit; cursor: pointer; }
 button.pill:hover { filter: brightness(0.96); }
@@ -363,7 +365,7 @@ button.pill:hover { filter: brightness(0.96); }
   color: var(--ink-soft); font-size: 13px; font-weight: 500; transition: background 0.4s, color 0.4s;
 }
 .tracker li.on { background: var(--pine); color: var(--card); }
-.tracker li small { font-size: 11px; opacity: 0.8; }
+.tracker li small { font-size: 12px; opacity: 0.8; }
 .tracker li + li::before { content: ''; width: 0; }
 .request-next { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; font-size: 15px; animation: hint-in 0.4s ease-out; }
 .request-next b { font-weight: 600; }
@@ -850,7 +852,7 @@ select:disabled { opacity: 0.5; cursor: not-allowed; }
 .mg-side h5 { margin: 0; font-size: 14px; }
 .mg-side .money { margin-top: 6px; }
 .mg-side .money li { font-size: 13px; }
-.mg-side .money small { display: block; color: var(--ink-soft); font-size: 11px; }
+.mg-side .money small { display: block; color: var(--ink-soft); font-size: 12px; }
 .mg-total { margin: 6px 0 0 !important; font-size: 13px; border-top: 1px solid var(--line); padding-top: 6px; }
 .mg-nav { display: flex; justify-content: space-between; gap: 8px; }
 .upi-form { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 8px; }

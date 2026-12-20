@@ -63,11 +63,9 @@ const schema = a.schema({
       giftKind: a.string(), // 'physical' or 'digital', kept here in case the gift leaves the market
       offerKind: a.string(),
       // Handover, once agreed (accepted or given). Gifts are sent, not met for. The owner sends the gift to the asker;
-      // in a swap the asker also sends the offer to the owner. Each side: the receiver's address, then the sender's
-      // proof (a photo of the actual item being packed, courier, tracking) or, for digital, the code; then the
+      // in a swap the asker also sends the offer to the owner. Addresses are never stored here: each person's stays in
+      // their own profile and only the courier gets it. Each side: the sender's proof (a photo of the actual item being packed, courier, tracking) or, for digital, the code; then the
       // receiver's check: 'ok' (matches the listing) or 'problem' with what's wrong. Only these two people can read any of it.
-      askerAddress: a.string(),
-      ownerAddress: a.string(),
       ownerProof: a.string(), // S3 path of the packing photo
       ownerCourier: a.string(),
       ownerTracking: a.string(),

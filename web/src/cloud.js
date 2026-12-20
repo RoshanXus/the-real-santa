@@ -175,7 +175,7 @@ export async function removeGift(id) {
 // server (askFor, updateSwap, removeAsk), which checks who's asking and what they may change.
 const ASK_FIELDS = [
   'giftId', 'giftTitle', 'giftOwner', 'ownerName', 'asker', 'askerName', 'askerCity', 'note', 'status', 'offerId', 'offerTitle',
-  'giftKind', 'offerKind', 'askerAddress', 'ownerAddress',
+  'giftKind', 'offerKind', 'ownerRefund', 'askerRefund', 'ownerPayout', 'askerPayout',
   'ownerProof', 'ownerCourier', 'ownerTracking', 'ownerCode', 'ownerSentAt',
   'askerProof', 'askerCourier', 'askerTracking', 'askerCode', 'askerSentAt',
   'askerGot', 'askerIssue', 'ownerGot', 'ownerIssue', 'ownerShip', 'askerShip', 'askerPin', 'ownerPin', 'askerDeposit', 'ownerDeposit', 'courier',
