@@ -18,6 +18,8 @@ const schema = a.schema({
       // The app books the courier with it (in a live version, a backend function would pass it to the courier).
       address: a.string(),
       pin: a.string(), // PIN code: shared on a request, since it prices the parcel
+      // Owner rules let a row's owner rewrite `owner` itself; that could plant a row (and an address) on someone else.
+      owner: a.string().authorization((allow) => [allow.owner().to(['read', 'delete'])]),
     })
     .authorization((allow) => [allow.owner()]),
 
@@ -39,6 +41,8 @@ const schema = a.schema({
       expires: a.string(), // digital only: 'YYYY-MM', the last month it can be used
       ownerName: a.string(), // shown on the card to other users (profiles themselves stay private)
       ownerCity: a.string(),
+      // shortcut: field rules locking taken/takenFor/owner here broke listing and removing gifts (AppSync then refuses
+      // create with an id, and delete). The swap server re-checks availability (heldElsewhere), so these stay model-level.
       taken: a.boolean(), // promised in an agreed swap or giveaway: off the market. Set by the swap server only.
       takenFor: a.string(), // the request it's promised to: a second request can't take it too
     })

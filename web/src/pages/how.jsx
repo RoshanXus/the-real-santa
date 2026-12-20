@@ -242,7 +242,7 @@ function Hero() {
         </div>
       </div>
       <div className="how-art">
-        <img className="how-santa" src="/santa-wave.webp" alt="Santa waving" />
+        <img className="how-santa" src="/santa-wave.webp" alt="Santa waving" decoding="async" />
         <span className="trust-chip c1"><Lock size={16} /> Money held safely</span>
         <span className="trust-chip c2"><ShieldCheck size={16} /> Address kept private</span>
         <span className="trust-chip c3"><Undo2 size={16} /> Free to cancel</span>

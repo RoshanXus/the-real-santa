@@ -1,0 +1,33 @@
+# Amplify Hosting response headers (monorepo: the app lives in web/).
+# frame-ancestors / X-Frame-Options stop other sites framing the app (clickjacking); HSTS keeps visits on HTTPS.
+applications:
+  - appRoot: web
+    customHeaders:
+      - pattern: '**'
+        headers:
+          - key: Strict-Transport-Security
+            value: max-age=31536000; includeSubDomains
+          - key: X-Content-Type-Options
+            value: nosniff
+          - key: X-Frame-Options
+            value: DENY
+          - key: Content-Security-Policy
+            value: frame-ancestors 'none'
+          - key: Referrer-Policy
+            value: strict-origin-when-cross-origin
+          - key: Permissions-Policy
+            value: geolocation=(), microphone=(), payment=()
+      # Vite fingerprints every JS/CSS file name, so a changed file gets a new name: cache them for a year.
+      - pattern: '**/*.js'
+        headers:
+          - key: Cache-Control
+            value: public, max-age=31536000, immutable
+      - pattern: '**/*.css'
+        headers:
+          - key: Cache-Control
+            value: public, max-age=31536000, immutable
+      # Images in public/ keep their names, so a day only.
+      - pattern: '**/*.webp'
+        headers:
+          - key: Cache-Control
+            value: public, max-age=86400

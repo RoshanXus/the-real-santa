@@ -49,8 +49,9 @@ function Faq() {
   const [open, setOpen] = useState(() => new Set([location.hash.slice(1) || 'deposit']));
   usePop(root);
   const words = query.trim().toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+  // The topic counts too, so "refund" finds every question filed under Refunds.
   const shown = useMemo(() => QA.filter((x) => (topic === 'all' || x.topic === topic)
-    && words.every((w) => `${x.q} ${x.a}`.toLowerCase().includes(w))), [topic, query]);
+    && words.every((w) => `${x.q} ${x.a} ${x.topic}`.toLowerCase().includes(w))), [topic, query]);
   const toggle = (id) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // Searching opens what matches, so the answer is right there.
   const openAll = words.length > 0;
@@ -85,7 +86,7 @@ function Faq() {
             </h1>
             <p className="how-lead">Short answers about gifts, money and refunds. Want pictures? See <a href="/how.html">how it works</a>.</p>
           </div>
-          <img className="faq-santa" src="/santa-cheer.webp" alt="" />
+          <img className="faq-santa" src="/santa-cheer.webp" alt="" decoding="async" />
         </header>
 
         <div className="faq-tools">

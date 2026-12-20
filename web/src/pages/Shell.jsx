@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Check, Copy, Mail } from 'lucide-react';
 import Snow from '../Snow';
 import { gsap, ScrollTrigger, useGSAP, useLenis } from '../motion';
@@ -7,7 +7,8 @@ import { gsap, ScrollTrigger, useGSAP, useLenis } from '../motion';
 // with the help address. The pages are plain links (/how.html, /faq.html), so they work without the app loaded.
 export { EMAIL } from './faq-data';
 import { EMAIL } from './faq-data';
-import SantaChat from '../SantaChat';
+// Only the FAQ shows the chat; loading it lazily keeps Amplify off the other guide pages.
+const SantaChat = lazy(() => import('../SantaChat'));
 
 export default function Shell({ page, children }) {
   const bar = useRef(null);
@@ -35,7 +36,7 @@ export default function Shell({ page, children }) {
         <span ref={bar} className="read-bar" aria-hidden="true" />
       </nav>
       <main className="page">{children}</main>
-      {page === 'faq' && <SantaChat />}
+      {page === 'faq' && <Suspense fallback={null}><SantaChat /></Suspense>}
       <footer className="footer">
         <div className="wrap footer-inner">
           <span className="logo">The Real Santa</span>
@@ -55,7 +56,7 @@ export function MailCard({ title = 'Still have a question?', text = 'Write to us
   };
   return (
     <section className="mail-card panel" data-pop>
-      <img src="/santa-peek.webp" alt="" className="mail-santa" />
+      <img src="/santa-peek.webp" alt="" className="mail-santa" loading="lazy" decoding="async" />
       <div>
         <h2>{title}</h2>
         <p>{text}</p>

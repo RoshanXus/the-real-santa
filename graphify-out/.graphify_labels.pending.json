@@ -1,6 +1,6 @@
 {
   "0": "The Real Santa design spec",
-  "1": "web/package.json",
+  "1": "devDependencies",
   "2": "App.jsx",
   "3": "cloud.js",
   "4": "MoneyGuide.jsx",
@@ -19,8 +19,8 @@
   "20": "gift-scout/handler.ts",
   "21": "pay.js",
   "22": "shipping.js",
-  "23": "devDependencies",
-  "24": "Thumb",
+  "23": "web/package.json",
+  "24": "applications",
   "25": "dependencies",
   "26": "scripts",
   "27": "vite",
@@ -28,5 +28,7 @@
   "29": "esbuild",
   "30": "aws-cdk-lib",
   "31": "@types/node",
-  "32": "typescript"
+  "32": "typescript",
+  "33": "Tabs",
+  "34": "constructs"
 }

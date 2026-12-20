@@ -15,7 +15,7 @@ import MockCheckout from './MockCheckout';
 import Snow from './Snow';
 import Santa from './Santa';
 import {
-  addGift, auth, authError, bookCourier, cloud, deleteAsk, demoReport, describeGift, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, saveState, sendAsk,
+  addGift, auth, authError, bookCourier, cloud, deleteAsk, demoReport, describeGift, googleOn, load, loadCommunity, onRedirect, photoUrl, putProof, removeGift, renameGifts, saveState, sendAsk,
   updateAsk, saveAddress, watchAsks,
 } from './cloud';
 import { gsap, reducedMotion, richMotion, ScrollTrigger, scrollToEl, useGSAP, useLenis } from './motion';
@@ -101,7 +101,8 @@ export default function App() {
     ...Object.values(deals).filter((d) => d.stage !== 'proposed').flatMap((d) => d.gives.map((g) => g.item)),
     ...Object.entries(requests).filter(([, r]) => r.stage === 'accepted' || r.stage === 'received').map(([id]) => id), // free gifts given to you
   ]), [deals, requests]);
-  const market = useMemo(() => allItems.filter((i) => !locked.has(i.id) && !oldCard(i)), [allItems, locked]);
+  // A gift of yours promised to a real person (taken) can't also go in a practice swap.
+  const market = useMemo(() => allItems.filter((i) => !locked.has(i.id) && !oldCard(i) && !i.taken), [allItems, locked]);
   // Same city first: a ₹600 gift isn't worth a courier across India, so a hand-over nearby wins.
   const myCity = account?.city?.trim().toLowerCase();
   const near = (person) => Boolean(myCity) && person?.city?.toLowerCase() === myCity;
@@ -157,10 +158,20 @@ export default function App() {
     for (const d of dealSwaps) for (const g of d.gives) m.set(g.item.id, d);
     return m;
   }, [dealSwaps]);
+  // Your gifts agreed away in a practice swap: real people's requests for them can only be turned down.
+  const practiceGone = new Set(Object.values(deals).filter((d) => d.stage !== 'proposed')
+    .flatMap((d) => d.gives.filter((g) => g.from === 'me').map((g) => g.item)));
   const received = [
     ...dealSwaps.filter((d) => d.stage === 'done').map((d) => d.gives.find((g) => g.to.id === 'me')),
     ...Object.entries(requests).filter(([id, r]) => r.stage === 'received' && itemById[id])
       .map(([id]) => ({ item: itemById[id], from: ownerOf(itemById[id]), free: true })),
+    // Real swaps and giveaways that finished with the gift accepted on your side.
+    ...asks.filter((a) => a.status === 'done' && legs(a, me).receive && !['pickup-failed', 'refused'].includes(journey(a, legs(a, me).all).phase)).map((a) => {
+      const leg = legs(a, me).receive;
+      const item = itemById[leg.id] ?? { id: leg.id, title: leg.title, category: 'other' };
+      const fromOwner = leg.from === 'owner';
+      return { item, from: { name: firstName(fromOwner ? a.ownerName : a.askerName) || 'Someone', city: fromOwner ? item.person?.city ?? '' : a.askerCity ?? '' } };
+    }),
   ];
   // Newest first; each with the swap (if any) that would bring it to you.
   const requestRows = Object.entries(requests)
@@ -204,7 +215,6 @@ export default function App() {
     let s;
     try { s = await load(); } catch (e) { setLoadState({ state: 'failed', why: e.message }); throw e; }
     const acc = s.account ?? profile ?? null;
-    if (!acc) setTimeout(() => go('account'), 400); // new Google login: straight to "your name and city"
     setStateId(s.stateId);
     setMe(s.me);
     setCommunity(s.community);
@@ -230,7 +240,8 @@ export default function App() {
       loading ??= hydrate().then((acc) => {
         if (!sessionStorage.getItem('regift.google')) return;
         sessionStorage.removeItem('regift.google');
-        if (acc) setTimeout(() => go('account'), 400); // after the hero's first layout (new users already go there)
+        // Only a fresh login jumps to Account (new users to "your name and city"); a later visit stays on the home page.
+        setTimeout(() => go('account'), 400); // after the hero's first layout
         say(acc ? `Signed in with Google. Welcome back, ${firstName(acc.name)}!` : 'Signed in with Google. Add your name and city to finish.');
       }, () => {}); // shown on the Account page, with Try again (see AccountStatus)
     };
@@ -272,6 +283,7 @@ export default function App() {
   };
   const logOut = async () => {
     await auth.signOut();
+    setSyncError(''); // an old "not saved" banner belongs to the account that just left
     setUser(null);
     setLoadState({ state: 'idle' });
     setWho({});
@@ -291,6 +303,13 @@ export default function App() {
   const listGift = (it) => {
     setMine([it, ...mine]);
     if (cloud) addGift(it, account).catch((e) => setSyncError(`"${it.title}" isn't saved to your account: ${e.message}`));
+  };
+  // A listed gift carries its owner's name and city (copied when it was listed): a profile edit updates them.
+  const saveProfile = (a) => {
+    setAccount(a);
+    if (cloud && mine.length && (a.name !== account?.name || a.city !== account?.city)) {
+      renameGifts(mine.map((i) => i.id), a).catch((e) => setSyncError(`Your gifts still show your old name or city: ${e.message}`));
+    }
   };
   const removeMine = (id) => {
     setMine(mine.filter((i) => i.id !== id));
@@ -333,7 +352,7 @@ export default function App() {
       const fresh = (k) => a[k] && !was?.[k];
       const json = (o, k) => parseShip(o?.[k]);
       const newly = (k, field) => json(a, k)?.[field] && !json(was, k)?.[field];
-      if (a.status === 'cancelled' && was?.status !== 'cancelled') text = `${them} cancelled the swap before pickup. Everything paid is refunded.`;
+      if (a.status === 'cancelled' && was?.status !== 'cancelled') text = `${them} cancelled the ${a.offerId ? 'swap' : 'giveaway'} before pickup. Everything paid is refunded.`;
       if (newly(`${other}Deposit`, 'paidAt')) text = `${them} paid their deposit.`;
       if (fresh(`${other}Pin`) && send) text = `${them} chose a delivery address. You can book the pickup of the ${send.title}.`;
       if (fresh(`${other}SentAt`) && receive) {
@@ -393,9 +412,17 @@ export default function App() {
       setSyncError(`Your request didn't send: ${e.message}`);
     });
   };
-  const answer = (a, fields, text) => updateAsk(a.id, fields)
-    .then(() => { setSyncError(''); if (text) say(text); return true; }) // a retry that works clears the last failure
-    .catch((e) => { setSyncError(`That didn't go through: ${e.message}`); return false; });
+  // One change per request at a time: a double tap on "Accept swap" sent it twice, and the second, refused by the
+  // server (it was already accepted), showed a stale error. A tap while one is on its way is ignored.
+  const answering = useRef(new Set());
+  const answer = (a, fields, text) => {
+    if (answering.current.has(a.id)) return Promise.resolve(false);
+    answering.current.add(a.id);
+    return updateAsk(a.id, fields)
+      .then(() => { setSyncError(''); if (text) say(text); return true; }) // a retry that works clears the last failure
+      .catch((e) => { setSyncError(`That didn't go through: ${e.message}`); return false; })
+      .finally(() => answering.current.delete(a.id));
+  };
   // Pay through the payment gateway's checkout; the server confirms it with the gateway before anything moves on.
   const payFor = (a, field, text) => pay(a.id, field, { name: account?.name, email: user?.signInDetails?.loginId ?? who.email })
     .then((r) => { setSyncError(''); say(r === 'paid' ? text : 'Payment received. It is being confirmed: this updates by itself.'); })
@@ -415,7 +442,7 @@ export default function App() {
     const { send, all } = legs(a, me);
     if (!send) return [];
     const phase = journey(a, all).phase;
-    if (phase === 'pickup-failed' || phase === 'refused') return [[send.id, { text: 'Swap failed: back with you', problem: true }]];
+    if (phase === 'pickup-failed' || phase === 'refused') return [[send.id, { text: 'Swap failed: back with you', problem: true, over: true }]];
     const them = firstName(a.giftOwner === me ? a.askerName : a.ownerName);
     const text = a[`${send.to}Got`] === 'ok' ? `${a.status === 'given' || (a.status === 'done' && !a.offerId) ? 'Given to' : 'Swapped with'} ${them}`
       : a[`${send.to}Got`] === 'problem' ? `Problem reported by ${them}`
@@ -432,25 +459,45 @@ export default function App() {
       : <SignUp notice={cloud ? null : why} suggest={{ name: who.name }} onDone={(a) => { setAccount(a); setNotice(''); say(cloud ? `You’re all set, ${firstName(a.name)}!` : `Account created. Welcome, ${firstName(a.name)}!`); }} />);
 
   const pendingScroll = useRef(null);
-  const go = (v, target) => {
-    if (v === view && target && document.getElementById(target)) return scrollToEl(document.getElementById(target), -100);
-    // Land the view's heading just under the nav (plus room for the art beside it on desktop).
-    const room = document.querySelector('.nav').offsetHeight + (innerWidth >= 768 ? 48 : 16);
+  // Land the view's heading just under the nav (plus room for the art beside it on desktop).
+  // Browse has no art beside its heading, and needs the room for a whole first row of cards.
+  const toTop = (v) => {
+    const room = document.querySelector('.nav').offsetHeight + (innerWidth >= 768 && v !== 'browse' ? 48 : 16);
     scrollToEl(main.current, parseFloat(getComputedStyle(main.current).paddingTop) - room);
-    pendingScroll.current = target ?? null;
-    if (v === view) return;
+  };
+  // focus: picked from the nav, so keyboard focus moves into the view (Tab then continues into its content).
+  const go = (v, target, focus = false) => {
+    if (v === view && target && document.getElementById(target)) return scrollToEl(document.getElementById(target), -100);
+    if (v === view) {
+      toTop(v);
+      if (focus) main.current.focus({ preventScroll: true });
+      return;
+    }
+    // The scroll waits for the new view: scrolling first, from low on a long Browse page, the page shrank under
+    // the scroll and it landed at the bottom of the shorter view, its heading and notice off-screen.
+    pendingScroll.current = { target: target ?? null, focus };
     if (reducedMotion()) return setView(v);
     gsap.to(main.current.querySelectorAll('[data-reveal]'), {
       y: -12, autoAlpha: 0, duration: 0.22, ease: 'power2.in', stagger: { amount: 0.12 }, onComplete: () => setView(v),
     });
   };
 
-  // A go(view, target) call scrolls on to the target once the new view has rendered, and flashes it.
+  // Once the new view has rendered: up to its heading, then on to the target (flashed) if there is one.
   useEffect(() => {
-    const el = pendingScroll.current && document.getElementById(pendingScroll.current);
+    const p = pendingScroll.current;
     pendingScroll.current = null;
+    if (!p) return;
+    toTop(view);
+    if (p.focus) main.current.focus({ preventScroll: true });
+    const el = p.target && document.getElementById(p.target);
     if (el) setTimeout(() => { scrollToEl(el, -100); flash(el); }, 60);
   }, [view]);
+  // Picking a tab in the nav: an old "create your account to ask…" note no longer applies.
+  const pickTab = (v, focus) => {
+    setSyncError(''); // a new section starts without the last section's error
+    if (v !== view) { setNotice(''); sessionStorage.removeItem('regift.pending'); }
+    go(v, undefined, focus);
+  };
   const showSwap = (id) => {
     go('account', `swap-${id}`);
     const el = view === 'account' && document.getElementById(`swap-${id}`);
@@ -462,7 +509,7 @@ export default function App() {
   const askFor = (kind) => (item) => {
     if (signedUp) return setAsking({ item, send: item.real ? askReal : kind === 'want' ? want : request });
     sessionStorage.setItem('regift.pending', JSON.stringify({ id: item.id, kind }));
-    setNotice(`Create your account to ask ${ownerOf(item).name} for the ${item.title.toLowerCase()}.`);
+    setNotice(`Create your account to ask ${ownerOf(item).name} for the ${item.title}.`);
     go('account');
   };
   useEffect(() => {
@@ -499,7 +546,8 @@ export default function App() {
       tl.from('.hero-title .ln > *', { yPercent: 110, duration: 1, stagger: 0.08 })
         .from('.disc', { scale: 0.6, duration: 0.9, ease: 'back.out(1.4)' }, '-=0.8')
         // clearProps: a leftover clip-path cuts the stack's drop-shadow off at the image's rectangle, which shows as a pale box.
-        .fromTo('.hero-img, .hero-lights', { clipPath: 'inset(100% 0% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.2, ease: 'power3.inOut', clearProps: 'clipPath' }, '-=0.7')
+        // Starts at 0 and stays short: the photo is the page's largest paint, so a late reveal delays it.
+        .fromTo('.hero-img, .hero-lights', { clipPath: 'inset(100% 0% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.7, ease: 'power3.out', clearProps: 'clipPath' }, 0)
         .from('.hero .lead, .hero .actions > *', { y: 16, autoAlpha: 0, duration: 0.6, stagger: 0.06, ease: 'power3.out' }, '-=0.6');
       // The tag swings on its string on desktop; on phones it's a pill that just rises in.
       if (matchMedia('(min-width: 768px)').matches) {
@@ -544,7 +592,8 @@ export default function App() {
   const tabs = [
     ['browse', 'Browse'],
     ['list', 'List a gift'],
-    ['account', signedUp || user ? 'Account' : cloud ? 'Log in' : 'Sign up', swaps.length + free.length + inbox],
+    // Named for the form it opens: log in on a device that has logged in before, sign up on a new one.
+    ['account', signedUp || user ? 'Account' : cloud && localStorage.getItem('regift.returning') ? 'Log in' : 'Sign up', swaps.length + free.length + inbox],
   ];
 
   return (
@@ -555,7 +604,7 @@ export default function App() {
           <a href="#" className="logo">The Real Santa</a>
           <div className="nav-end">
             <a className="nav-link" href="/how.html">How it works</a>
-            <Tabs tabs={tabs} view={view} go={go} />
+            <Tabs tabs={tabs} view={view} go={pickTab} />
           </div>
         </div>
       </nav>
@@ -575,29 +624,29 @@ export default function App() {
         </div>
         <div className={`hero-art ${glReady ? 'gl-ready' : ''}`}>
           <div className="disc" />
-          <img className="hero-img" src="/hero.webp" alt="A stack of unwanted gifts tied with a red ribbon" />
+          <img className="hero-img" src="/hero.webp" fetchPriority="high" alt="A stack of unwanted gifts tied with a red ribbon" />
           <img className="hero-lights" src="/lights.svg" alt="" />
           {gl && <Suspense fallback={null}><HeroScene onReady={onGlReady} /></Suspense>}
           <Live activity={activity} label={signedUp ? 'View swaps' : 'Log in to swap'} onSwaps={() => go('account', signedUp ? 'swaps' : undefined)} />
         </div>
       </header>
 
-      <main ref={main} id="app" className="wrap app">
+      <main ref={main} id="app" className="wrap app" role="tabpanel" tabIndex={-1} aria-labelledby={`tab-${view}`}>
         {syncError && <p className="notice sync-error" role="alert">{syncError}</p>}
         {view === 'browse' && <Browse available={available} card={card} city={account?.city} />}
         {view === 'list' && (signedUp
           ? <ListGift onAdd={(it) => { listGift(it); go('account'); }} />
           : draft ? <>
-            {signUpView(`Your ${draft.title.toLowerCase()} is ready. Create your account to list it.`)}
+            {signUpView(`Your ${draft.title} is ready. Create your account to list it.`)}
             <p className="draft-back"><button type="button" className="btn quiet sm" onClick={() => setDraft(null)}>Change the gift first</button></p>
           </>
           : <ListGift guest start={JSON.parse(sessionStorage.getItem('regift.draft') ?? 'null')} onAdd={(it) => { keepDraft(it); go('list'); }} />)}
         {view === 'account' && (signedUp ? (
-          <Account account={account} setAccount={setAccount} wants={wants} setWants={setWants} dropWant={dropWant}
+          <Account account={account} setAccount={saveProfile} wants={wants} setWants={setWants} dropWant={dropWant}
             email={user?.signInDetails?.loginId ?? who.email} onLogOut={cloud ? logOut : null}
-            stats={{ listed: mine.length, swaps: shownSwaps.length, received: received.length }}>
+            stats={{ listed: mine.length, swaps: shownSwaps.length, open: shownSwaps.filter((s) => s.stage !== 'done').length, received: received.length }}>
             <>
-              {asks.length > 0 && <AskLists asks={asks} me={me} myCity={account?.city} place={place} savePlace={savePlace} mine={mine} itemById={itemById} community={community} answer={answer} pay={payFor} drop={dropAsk} />}
+              {asks.length > 0 && <AskLists asks={asks} me={me} myCity={account?.city} place={place} savePlace={savePlace} mine={mine} itemById={itemById} community={community} answer={answer} pay={payFor} drop={dropAsk} practiceGone={practiceGone} />}
               {shownSwaps.length > 0 && <SwapList swaps={shownSwaps} deal={{ propose, advance, withdraw }} />}
             </>
             {requestRows.length > 0 && (
@@ -650,7 +699,7 @@ function AskDialog({ item, onSend, onClose }) {
   const ref = useRef(null);
   const [note, setNote] = useState('');
   const owner = ownerOf(item);
-  const what = item.title.toLowerCase();
+  const what = item.title;
   useEffect(() => { ref.current.showModal(); }, []);
   const submit = (e) => {
     e.preventDefault();
@@ -737,6 +786,9 @@ function Tabs({ tabs, view, go }) {
   const track = useRef(null);
   const pill = useRef(null);
   const counts = tabs.map((t) => t[2]).join();
+  // Arrow keys open a tab but keep focus in the row; a click or Enter moves focus into the view it opened.
+  const arrowed = useRef(false);
+  const keys = (e) => { arrowed.current = true; tabKeys(e); arrowed.current = false; };
   useLayoutEffect(() => {
     const move = (instant) => {
       const b = track.current.querySelector('[aria-selected="true"]');
@@ -748,10 +800,11 @@ function Tabs({ tabs, view, go }) {
     return () => removeEventListener('resize', onResize);
   }, [view, counts]);
   return (
-    <div className="tabs" role="tablist" aria-label="Sections" ref={track} onKeyDown={tabKeys}>
+    <div className="tabs" role="tablist" aria-label="Sections" ref={track} onKeyDown={keys}>
       <span className="tab-pill" ref={pill} aria-hidden="true" />
       {tabs.map(([id, label, n]) => (
-        <button key={id} role="tab" aria-selected={view === id} tabIndex={view === id ? 0 : -1} onClick={() => go(id)}>
+        <button key={id} id={`tab-${id}`} role="tab" aria-controls="app" aria-selected={view === id} tabIndex={view === id ? 0 : -1}
+          onClick={() => go(id, !arrowed.current)}>
           {label}{n > 0 && <span className="count"><span className="sr-only">, </span>{n}<span className="sr-only"> waiting</span></span>}
         </button>
       ))}
@@ -895,8 +948,12 @@ function ListGift({ onAdd, guest = false, start = null }) {
   function submit(e) {
     e.preventDefault();
     const price = Math.round(Number(form.price));
+    // The form checks these too; the photo lookup can fill in a title longer than the field allows.
+    const title = form.title.trim().slice(0, 80);
+    if (!title) return setError('Say what the gift is.');
+    if (!form.giveaway && price < 1) return setError('Add about what it cost. Only a free gift can be ₹0.');
     onAdd({
-      id: crypto.randomUUID(), ownerId: 'me', photo, title: form.title.trim(), category: form.category,
+      id: crypto.randomUUID(), ownerId: 'me', photo, title, category: form.category,
       value: [price, price], condition: form.condition,
       giftedBy: null, giveaway: form.giveaway, note: form.note.trim() || null,
       kind: 'physical', expires: null, weightKg: form.weightKg ?? null,
@@ -939,7 +996,8 @@ function ListGift({ onAdd, guest = false, start = null }) {
         <div className="fields">
           {error && <p className="error" role="alert">{error}</p>}
           <Field label="What is it?" span={4}>
-            <input required value={form.title} onChange={set('title')} placeholder="Pressure cooker, 3 litre" />
+            {/* The pattern refuses a title of only spaces. */}
+            <input required maxLength={80} pattern=".*\S.*" title="Say what the gift is" value={form.title} onChange={set('title')} placeholder="Pressure cooker, 3 litre" />
           </Field>
           <Field label="Category" span={2}>
             <select value={form.category} onChange={set('category')} data-lenis-prevent>
@@ -952,7 +1010,7 @@ function ListGift({ onAdd, guest = false, start = null }) {
             </select>
           </Field>
           <Field label="About what it cost (₹)" span={3}>
-            <input required type="number" min="0" inputMode="numeric" value={form.price} onChange={set('price')} placeholder="e.g. 1500" />
+            <input required type="number" min={form.giveaway ? 0 : 1} inputMode="numeric" value={form.price} onChange={set('price')} placeholder="e.g. 1500" />
           </Field>
           {cloud && <Scout photo={photo} scout={scout} guest={guest} />}
         </div>
@@ -1020,7 +1078,7 @@ function Seen({ r, owner }) {
 
 // Requests between you and other real users. Theirs for your gifts: you open their gifts and ask for one in return,
 // give yours free, or say no. Yours for their gifts: you see their answer and accept or decline a swap they offer.
-function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, community, answer, pay, drop }) {
+function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, community, answer, pay, drop, practiceGone }) {
   const [picking, setPicking] = useState(null); // the request you're choosing a swap for
   const newest = (a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '');
   const incoming = asks.filter((a) => a.giftOwner === me).sort(newest);
@@ -1036,8 +1094,14 @@ function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, communit
       case 'given': return <span className="ask-done"><Gift size={16} /> You're giving it to {name} free.</span>;
       case 'done': return <span className="ask-done"><PackageCheck size={16} /> {a.offerId ? 'Swap complete' : `Given to ${name}`}. Both sides confirmed.</span>;
       case 'declined': return <span>You said no.</span>;
-      case 'cancelled': return <span>Swap cancelled before pickup.</span>;
-      default: return (
+      case 'cancelled': return <span>{a.offerId ? 'Swap' : 'Giveaway'} cancelled before pickup.</span>;
+      default: return practiceGone.has(a.giftId) ? (
+        // Already agreed away in a practice swap: it can't be given or swapped again.
+        <>
+          <span>You swapped this in a practice swap, so it can't go to {name}.</span>
+          <SureButton className="btn sm quiet" sure="Yes, say no" onYes={() => answer(a, { status: 'declined' })}>Say no</SureButton>
+        </>
+      ) : (
         <>
           {a.status === 'rejected' && <span>{name} said no to swapping their {a.offerTitle}. Pick something else?</span>}
           <button className="btn primary sm" onClick={() => setPicking(a)}>See {name}'s gifts</button>
@@ -1052,7 +1116,12 @@ function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, communit
     switch (a.status) {
       case 'sent': return <p className="receipt"><Check size={15} /> Sent to {name}</p>;
       case 'seen': return <p className="receipt seen"><CheckCheck size={15} /> Seen by {name}. They're deciding…</p>;
-      case 'proposed': return (
+      case 'proposed': return practiceGone.has(a.offerId) ? (
+        <>
+          <span>{name} would swap it for your <b>{a.offerTitle}</b>, but you swapped that in a practice swap.</span>
+          <button className="btn sm quiet" onClick={() => answer(a, { status: 'rejected' })}>No thanks</button>
+        </>
+      ) : (
         <>
           <span>{name} would swap it for your <b>{a.offerTitle}</b>.</span>
           <button className="btn primary sm" onClick={() => answer(a, { status: 'accepted' }, `Swap agreed with ${name}!`)}>Accept swap</button>
@@ -1076,7 +1145,7 @@ function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, communit
         <div className="request-body">
           <div className="request-head">
             <strong>{mineSide ? `${firstName(a.askerName) || 'Someone'} wants your ${a.giftTitle}` : a.giftTitle}</strong>
-            <span>{mineSide ? a.askerCity : `${a.ownerName ?? ''}`}<span className="verified" title="Signed in with a confirmed email or Google account"><ShieldCheck size={14} /> verified</span></span>
+            <span>{mineSide ? a.askerCity : firstName(a.ownerName ?? '')}<span className="verified" title="Signed in with a confirmed email or Google account"><ShieldCheck size={14} /> verified</span></span>
           </div>
           {a.note && <p className="request-note"><span>{mineSide ? `${firstName(a.askerName)} wrote` : 'You wrote'}</span> “{a.note}”</p>}
           <div key={a.status} className="request-next">{mineSide ? incomingNext(a) : outgoingNext(a)}</div>
@@ -1085,7 +1154,7 @@ function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, communit
           )}
         </div>
         {closable && (
-          <SureButton className="icon-btn" aria-label={mineSide ? `Remove ${a.askerName}'s request` : `Cancel request for ${a.giftTitle}`} sure="Remove" onYes={() => drop(a)}>
+          <SureButton className="icon-btn" aria-label={mineSide ? `Remove ${firstName(a.askerName ?? '') || 'Someone'}'s request` : `Cancel request for ${a.giftTitle}`} sure="Remove" onYes={() => drop(a)}>
             <X size={18} />
           </SureButton>
         )}
@@ -1188,6 +1257,7 @@ function handoverTodo(a, me) {
       (j.swap && !parseShip(a[`${mySide}Deposit`])?.paidAt)
       || (receive && !a[`${mySide}Pin`])
       || (send && !ship && a[`${send.to}Pin`])
+      || (ship && ship.payer === 'sender' && !ship.paidAt) // booked, but the pickup isn't paid yet
       || (theirs && theirs.payer === 'receiver' && !theirs.paidAt),
     );
   }
@@ -1289,7 +1359,7 @@ function HandoverHead({ a, j, them, answer }) {
       <span>{text}</span>
       {j.phase === 'setup' && (
         <SureButton className="link-btn" sure="Yes, cancel it" onYes={() => answer(a, { status: 'cancelled' }, `Cancelled. ${them} is told, and everything paid is refunded.`)}>
-          Cancel the swap
+          {j.swap ? 'Cancel the swap' : 'Cancel the giveaway'}
         </SureButton>
       )}
     </p>
@@ -1315,17 +1385,18 @@ function DepositStep({ a, side, other, them, gift, getting, pay }) {
       {mine?.paidAt ? (
         <p className="leg-state ok"><PackageCheck size={16} /> You paid {rs(mine.amount)}. It comes back when the swap ends.</p>
       ) : (
-        <p className="request-next">
-          <span className="deposit-lines">
+        // A div, not a p: a <details> can't sit inside a paragraph.
+        <div className="request-next">
+          <div className="deposit-lines">
             <b>Pay a {rs(amount)} deposit, held by Razorpay (never by {them}). It comes back when the swap ends; banks take 5–7 working days.</b>
             <span>You lose it only if you send the wrong thing, or keep theirs and send nothing. Paying means you agree to that.</span>
             <details className="deposit-why">
               <summary>Why {rs(amount)}?</summary>
               <span>It's what the {getting?.title} you're getting is worth: if {them} sends theirs and gets nothing back, your deposit pays them for it. If the courier misses your pickup, the return trip can take a little of it. If {them} reports a problem you disagree with, you can dispute it, and both deposits wait for a review.</span>
             </details>
-          </span>
+          </div>
           <PayButton a={a} field={`${side}Deposit`} pay={pay} done={`Deposit of ${rs(amount)} paid.`}>Pay {rs(amount)}</PayButton>
-        </p>
+        </div>
       )}
       <p className="meta">{them}: {theirs?.paidAt ? `paid ${rs(theirs.amount)}` : 'not paid yet'}.</p>
       {!mine?.paidAt && <p className="demo-note left"><button type="button" className="link-btn" onClick={openGuide}>How your money works</button></p>}
@@ -1365,7 +1436,8 @@ function AddressStep({ a, side, them, place, savePlace, answer, purpose }) {
         <form className="leg-form" onSubmit={(e) => { e.preventDefault(); use({ address: address.trim(), pin: pin.trim() }); }}>
           <div className="addr-row">
             <label className="field"><span className="label">Address</span>
-              <textarea rows={2} required maxLength={300} value={address} onChange={(e) => setAddress(e.target.value)}
+              <textarea rows={2} required maxLength={300} value={address}
+                onChange={(e) => { setAddress(e.target.value); e.target.setCustomValidity(e.target.value.trim() ? '' : 'Type your address.'); }}
                 placeholder="Name, house and street, area, city, phone for the courier" /></label>
             <label className="field"><span className="label">PIN code</span>
               <input required inputMode="numeric" pattern="[1-9][0-9]{5}" title="6 digits" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value)} /></label>
@@ -1537,7 +1609,8 @@ function PickupStep({ a, j, send, receive, them, bookError }) {
       {collected(send) && <p className="leg-state ok"><PackageCheck size={16} /> Your {send.title} is collected{j.swap ? `, waiting for ${them}'s` : ''}.</p>}
       {collected(receive) && <p className="meta">{them}'s {receive.title} is collected.</p>}
       <p className="meta">
-        In a real swap the courier comes at your slot{mine ? ` (${dayLabel(mine.day)}, ${mine.slot})` : ''}: keep the parcel packed.
+        {/* Only the sender has a parcel to keep packed; a giveaway's receiver just waits. */}
+        {mine && `In a real swap the courier comes at your slot (${dayLabel(mine.day)}, ${mine.slot}): keep the parcel packed.`}
         {j.swap && ' Neither parcel moves on until both are collected.'} Updates come from the courier.
       </p>
       {DEMO && mine && j.pickupId && !collected(send) && (
@@ -1892,7 +1965,7 @@ function MyGifts({ mine, received, dealOf, swapOf, onSwap, promised, remove, onL
             const d = dealOf.get(it.id);
             const other = d?.gives.find((g) => g.from.id === 'me' && g.item.id === it.id)?.to.name;
             const p = promised.get(it.id); // promised to a real person
-            const busy = (d && d.stage !== 'proposed') || Boolean(p);
+            const busy = (d && d.stage !== 'proposed') || Boolean(p && !p.over); // a failed swap's gift is yours to remove
             // A swap you could propose right now. (Plain "their wants match" lines were dropped: a match alone arranges nothing.)
             const sw = !other && !p && swapOf.get(it.id);
             return (
@@ -1933,7 +2006,7 @@ function MyGifts({ mine, received, dealOf, swapOf, onSwap, promised, remove, onL
               <article key={g.item.id} className="tag item received" data-reveal>
                 <Thumb item={g.item} />
                 <h3>{g.item.title}</h3>
-                <p className="pills"><span className="pill ready"><Gift size={14} /> From {g.from.name} · {g.from.city}</span></p>
+                <p className="pills"><span className="pill ready"><Gift size={14} /> From {g.from.name}{g.from.city && ` · ${g.from.city}`}</span></p>
               </article>
             ))}
           </div>
@@ -2291,7 +2364,7 @@ function SignUp({ notice, initial, suggest, onDone }) {
   const first = name.trim().split(/\s+/)[0];
   const submit = async (e) => {
     e.preventDefault();
-    const a = { name: name.trim(), city: city.trim() };
+    const a = { name: name.trim().slice(0, 60), city: city.trim() }; // Google's name can be longer than the field allows
     if (initial) return onDone(a);
     setDone(true);
     await wait(1100);
@@ -2301,10 +2374,11 @@ function SignUp({ notice, initial, suggest, onDone }) {
     <form className="panel signup auth-card" data-reveal onSubmit={submit}>
       {notice && <p className="notice" role="status">{notice}</p>}
       <label className="field"><span className="label">Your name</span>
-        <input required value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+        {/* The pattern refuses only spaces. */}
+        <input required maxLength={60} pattern=".*\S.*" title="Type your name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
       </label>
       <label className="field"><span className="label">City</span>
-        <input required value={city} onChange={(e) => setCity(e.target.value)} autoComplete="address-level2" />
+        <input required pattern=".*\S.*" title="Type your city" value={city} onChange={(e) => setCity(e.target.value)} autoComplete="address-level2" />
       </label>
       {/* Our own city suggestions: a native <datalist> popup can't be styled. */}
       {cityIdeas.length > 0 && (
@@ -2337,7 +2411,8 @@ function Account({ account, setAccount, wants, setWants, dropWant, email, onLogO
     setText('');
   };
   const first = account.name.split(/\s+/)[0];
-  const line = stats.swaps ? `${stats.swaps} swap${stats.swaps > 1 ? 's' : ''} waiting for you, ${first}!`
+  // Finished swaps aren't waiting for anyone: count only the open ones.
+  const line = stats.open ? `${stats.open} swap${stats.open > 1 ? 's' : ''} waiting for you, ${first}!`
     : !wants.length ? "Tell me what you're after. I'll watch Browse for it."
       : !stats.listed ? "List a gift and I'll find who'll love it."
         : `Your list looks great, ${first}.`;

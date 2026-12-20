@@ -7,7 +7,8 @@ export type Passage = { id: string; q: string; a: string };
 export const PASSAGES: Passage[] = [...QA, ...STEPS].map(({ id, q, a }: Passage) => ({ id, q, a }));
 
 // "have", "here" and greetings carry no topic: "I have a tumbler, can I get a swap here?" must not match "Only swaps have deposits".
-const STOP = new Set('a an and any are be but by can do does for from got had has have hello here hey hi i if in is it its just me my of on or please so some that the then there they this to was we will with you your'.split(' '));
+// "work" too: "how do deposits work" is about deposits, not "How does a swap work".
+const STOP = new Set('a an and any are be but by can do does for from got had has have hello here hey hi i if in is it its just me my of on or please so some that the then there they this to was we will with work works you your'.split(' '));
 // Words people use → the words the answers use.
 const SYNONYMS: Record<string, string[]> = {
   money: ['deposit', 'refund', 'pay'], cash: ['deposit', 'pay'], back: ['refund', 'return'], refund: ['back', 'deposit'],
@@ -37,6 +38,8 @@ export const tokens = (text: string) =>
   text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9₹ ]+/g, ' ').split(/\s+/).filter((w) => w && !STOP.has(w)).map(stem);
 
 const docs = PASSAGES.map((p) => tokens(`${p.q} ${p.q} ${p.a}`)); // the question counts twice: it says what the passage is about
+// A word in an entry's own title is the strongest sign: "deposit" is in many answers, but "What is a deposit?" is about it.
+const titles = PASSAGES.map((p) => new Set(tokens(p.q).filter((t) => !QWORDS.has(t))));
 const avgLen = docs.reduce((n, d) => n + d.length, 0) / docs.length;
 const df = new Map<string, number>();
 for (const d of docs) for (const t of new Set(d)) df.set(t, (df.get(t) ?? 0) + 1);
@@ -46,18 +49,23 @@ const idf = (t: string) => Math.log(1 + (docs.length - (df.get(t) ?? 0) + 0.5) /
 export function retrieve(question: string, k = 3) {
   const words = tokens(question);
   const query = [...words, ...words.flatMap((w) => (SYNONYMS[w] ?? []).map(stem))];
-  const weight = (t: string) => (words.includes(t) ? 1 : 0.5); // a synonym counts half
+  // A synonym counts half; a question word (how, what) a quarter, so "how" in many titles can't outrank the topic.
+  const weight = (t: string) => (QWORDS.has(t) ? 0.25 : words.includes(t) ? 1 : 0.5);
   const k1 = 1.4, b = 0.75;
   return docs
     .map((d, i) => {
       let score = 0;
       let topical = false;
+      let inTitle = 0;
       for (const t of new Set(query)) {
         const f = d.filter((x) => x === t).length;
         if (!f) continue;
         score += weight(t) * idf(t) * (f * (k1 + 1)) / (f + k1 * (1 - b + b * d.length / avgLen));
         if (!QWORDS.has(t)) topical = true;
+        if (titles[i].has(t)) inTitle += weight(t);
       }
+      // Scaled by how much of the title the question covers: all of "What is a deposit?", a quarter of "Do free gifts need a deposit?".
+      if (titles[i].size) score += 3 * inTitle / titles[i].size;
       return { ...PASSAGES[i], score: topical ? score : 0 };
     })
     .filter((p) => p.score > 1)

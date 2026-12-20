@@ -33,3 +33,7 @@ for (const [q, ok] of cases) {
 test('an unrelated question finds nothing', () => {
   assert.equal(retrieve('what is the capital of France').length, 0);
 });
+
+test('"how do deposits work" is about deposits, not how a swap works', () => {
+  assert.equal(retrieve('how do deposits work')[0]?.id, 'deposit');
+});

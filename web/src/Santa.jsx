@@ -6,6 +6,8 @@ import { gsap, reducedMotion, richMotion, useGSAP } from './motion';
 // in), sack (your gifts). He floats and breathes, hops when his pose changes, shakes his head at an
 // error, leans toward the pointer, and says something in a gift-tag bubble.
 export const POSES = ['wave', 'peek', 'cheer', 'sack'];
+// Poses with a picture of their own; any other (sack) shows the wave, without a 404 on every load.
+const DRAWN = ['wave', 'peek', 'cheer'];
 const HO = ['Ho ho ho!', 'Merry swapping!', "I've got my eye on Browse for you.", 'Nice list material.'];
 
 export default function Santa({ pose = 'wave', line, shake = 0, small }) {
@@ -74,9 +76,8 @@ export default function Santa({ pose = 'wave', line, shake = 0, small }) {
         <span className="santa-float">
           <span className="santa-hop">
             <span className="santa-breath">
-              {POSES.map((p) => (
-                <img key={p} src={`/santa-${p}.webp`} alt="" draggable="false" className={p === pose ? 'on' : ''}
-                  onError={(e) => { if (!e.currentTarget.src.endsWith('/santa-wave.webp')) e.currentTarget.src = '/santa-wave.webp'; }} />
+              {DRAWN.map((p) => (
+                <img key={p} src={`/santa-${p}.webp`} alt="" draggable="false" decoding="async" className={p === (DRAWN.includes(pose) ? pose : 'wave') ? 'on' : ''} />
               ))}
             </span>
           </span>

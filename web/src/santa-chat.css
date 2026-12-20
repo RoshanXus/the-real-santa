@@ -52,12 +52,11 @@
 .sc-send { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--pine); color: var(--card); cursor: pointer; display: grid; place-items: center; }
 .sc-send:disabled { opacity: 0.35; cursor: default; }
 
-/* Phones: Santa sits above the app's bottom tab bar and the home page's swaps strip; no label, to save room. */
+/* Phones: no label, to save room. The chat lives only on the FAQ page, which has no bottom tab bar: sit in the corner. */
 @media (max-width: 767px) {
-  .santa-chat { right: 12px; bottom: 150px; }
+  .santa-chat { right: 12px; bottom: calc(16px + env(safe-area-inset-bottom)); }
   .sc-fab { padding: 3px; }
   .sc-fab img { width: 48px; height: 48px; }
   .sc-fab-label { display: none; }
-  .santa-chat.is-open { bottom: 84px; } /* while chatting, the swaps strip doesn't matter: more room for the bubble */
   .sc-panel { max-height: calc(100dvh - 230px); }
 }

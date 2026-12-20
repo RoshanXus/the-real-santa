@@ -165,6 +165,8 @@ h1, h2, h3, .logo, .stats dd, .status-line, .sticker, .empty p {
 
 /* Sections */
 .app { padding-top: var(--section); padding-bottom: var(--section); }
+/* Focus moves here after a tab is picked (so Tab continues into the view); the view itself needs no ring. */
+.app:focus { outline: none; }
 h2 { font-size: 48px; font-weight: 600; line-height: 1.05; letter-spacing: -0.02em; margin: 64px 0 32px; }
 section > h2:first-child, .section-head h2 { margin-top: 0; }
 .section-head { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
@@ -248,6 +250,12 @@ input:not([type='checkbox']):focus, select:focus, textarea:focus { outline: none
 .item .icon-btn { position: absolute; top: 42px; right: 26px; width: 36px; height: 36px; background: var(--card); color: rgba(30, 42, 34, 0.7); }
 .item .btn { margin-top: auto; }
 .item > :has(+ .btn) { margin-bottom: 8px; } /* room above the button, which sits at the bottom of the card */
+/* A wider, shorter photo on gift cards: the Browse heading, filters and a whole first row fit one screen. */
+.item .thumb { aspect-ratio: 16 / 9; margin-top: 8px; }
+/* A long name or city must not stretch a whole row of cards: one line, cut with an ellipsis; titles at most two. */
+.item .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.item h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .thumb {
   aspect-ratio: 4 / 3; margin-top: 18px; margin-bottom: 8px; border-radius: var(--r-md); background: var(--kraft);
   color: var(--ink-soft); display: grid; place-items: center; overflow: hidden;
@@ -271,7 +279,9 @@ button.pill:hover { filter: brightness(0.96); }
 .waiting { display: flex; align-items: center; gap: 8px; color: var(--pine); font-weight: 500; font-size: 15px; }
 
 /* Browse: search, filters, results */
-.browse-bar { display: grid; gap: 16px; margin-bottom: 16px; }
+/* Tight spacing above the grid: heading, search, filters and a whole first row of cards fit one screen (1536x730). */
+h2:has(+ .browse-bar) { margin-bottom: 16px; }
+.browse-bar { display: grid; gap: 12px; margin-bottom: 12px; }
 .search { position: relative; display: block; }
 .search svg { position: absolute; left: 18px; top: 50%; translate: 0 -50%; color: var(--ink-soft); pointer-events: none; }
 .search input { padding-left: 48px; border-radius: 999px; }
@@ -290,7 +300,7 @@ button.pill:hover { filter: brightness(0.96); }
 .filter[aria-pressed='true'] { background: var(--ink); color: var(--card); }
 .filter.free[aria-pressed='true'] { background: var(--marigold); color: var(--ink); }
 .filter.near { display: inline-flex; align-items: center; gap: 6px; }
-.result-count { font-size: 14px; color: var(--ink-soft); margin-bottom: 20px; }
+.result-count { font-size: 14px; color: var(--ink-soft); margin-bottom: 12px; }
 .pill.ready { background: var(--marigold); }
 .btn:disabled { cursor: default; opacity: 0.7; transform: none; }
 
@@ -527,6 +537,7 @@ button.pill:hover { filter: brightness(0.96); }
 
 /* Short phones (iPhone SE): trim spacing so List a gift still fits; inputs stay 44px to tap. */
 @media (max-width: 767px) and (max-height: 700px) {
+  .item .thumb { aspect-ratio: 2 / 1; }
   .section-head { margin-bottom: 8px; }
   .list-form { padding: 12px; gap: 6px; }
   .drop, .photo-col .drop { height: 44px; }
@@ -604,6 +615,8 @@ button.pill:hover { filter: brightness(0.96); }
 }
 @keyframes bubble-in { from { opacity: 0; transform: scale(0.6) translateY(10px); } }
 .santa.small { width: 200px; }
+/* Narrow desktops: the bubble would sit over the form card's corner. */
+@media (min-width: 768px) and (max-width: 1180px) { .auth .bubble { right: 30%; top: -8%; } }
 .santa.small .bubble { font-size: 15px; max-width: 190px; padding: 10px 14px; right: 78%; top: 0; }
 
 /* ---------- Account header ---------- */
@@ -684,7 +697,8 @@ section section > h2:first-child { margin-top: 64px; }
 .ask-dialog[open] { animation: toast-in 0.25s ease-out; }
 
 /* ---------- Native controls in our style (no browser defaults showing through) ---------- */
-html { scrollbar-color: rgba(30, 42, 34, 0.35) var(--paper); }
+/* overflow-x on body alone doesn't stop the hero's disc widening the page: clip at the root too. */
+html { scrollbar-color: rgba(30, 42, 34, 0.35) var(--paper); overflow-x: clip; }
 ::selection { background: var(--marigold); color: var(--ink); }
 ::placeholder { color: rgba(30, 42, 34, 0.45); opacity: 1; }
 input, textarea, select { caret-color: var(--sindoor); }

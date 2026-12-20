@@ -33,6 +33,12 @@ export function useLenis() {
 }
 
 export function scrollToEl(el, offset = -88) {
-  if (lenis) lenis.scrollTo(el, { offset, duration: 1 });
-  else window.scrollTo({ top: el.getBoundingClientRect().top + scrollY + offset });
+  const top = el.getBoundingClientRect().top + scrollY + offset;
+  if (!lenis) return window.scrollTo({ top });
+  // Right after a view change the page may just have got shorter and the browser moved the scroll up, before Lenis
+  // heard of it: measured from Lenis's old position, the target came out far too low and it landed at the bottom.
+  // So start from where the page really is.
+  lenis.resize();
+  lenis.scrollTo(scrollY, { immediate: true });
+  lenis.scrollTo(top, { duration: 1 });
 }

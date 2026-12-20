@@ -200,7 +200,8 @@ mark { background: #fbe3a6; color: inherit; border-radius: 3px; padding: 0 2px; 
   .stage-card { max-width: none; aspect-ratio: auto; height: min(36svh, 260px); }
   .stage-scene { padding: 10px; }
   .story-steps { grid-row: 2; }
-  .story-step, .story-step:first-child { min-height: 62svh; justify-content: flex-start; padding-top: 32px; }
+  /* Full strength on phones: the step being read slides under the sticky picture before it would turn on. */
+  .story-step, .story-step:first-child { min-height: 62svh; justify-content: flex-start; padding-top: 32px; opacity: 1; }
   .step-num { width: 40px; height: 40px; font-size: 20px; margin-bottom: 10px; }
   .step-text { font-size: 19px; }
   .case-list { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 62%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin-inline: calc(-1 * var(--pad)); padding: 2px var(--pad); scroll-padding-inline: var(--pad); }

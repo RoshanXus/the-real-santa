@@ -58,10 +58,11 @@ const toItem = (g) => ({
   condition: g.condition, giveaway: Boolean(g.giveaway), giftedBy: g.giftedBy ?? null, photo: g.photo ?? null, note: g.note ?? null,
   kind: g.kind ?? 'physical', expires: g.expires ?? null, taken: Boolean(g.taken), weightKg: g.weightKg ?? null,
 });
-// Someone else's gift: who listed it travels with it, since profiles are private.
+// Someone else's gift: who listed it travels with it, since profiles are private. Only the first name is shown,
+// as the privacy page promises.
 const toTheirs = (g) => ({
   ...toItem(g), ownerId: g.owner, real: true,
-  person: { id: g.owner, name: g.ownerName || 'Someone', city: g.ownerCity || '', wants: [] },
+  person: { id: g.owner, name: g.ownerName?.trim().split(/\s+/)[0] || 'Someone', city: g.ownerCity || '', wants: [] },
 });
 const withPhoto = async (g, item) => (g.photoPath ? { ...item, photo: await photoUrl(g.photoPath) } : item);
 
@@ -116,7 +117,7 @@ async function loadOnce() {
   return {
     me,
     stateId: row.id,
-    account: row.name ? { name: row.name, city: row.city } : null,
+    account: row.name?.trim() ? { name: row.name, city: row.city } : null, // a blank name is no profile yet
     wants: row.wants ?? [],
     place: { address: row.address ?? '', pin: row.pin ?? '' }, // private: your address for deliveries and pickups
     requests: json(row.requests),
@@ -161,6 +162,11 @@ export async function addGift(it, account) {
     ownerName: account?.name ?? null, ownerCity: account?.city ?? null,
   }));
 }
+
+// Your new name or city on the gifts you listed. Requests already made keep the name they were made with.
+export const renameGifts = (ids, account) => Promise.all(ids.map((id) => must(db.Gift.update({
+  id, ownerName: account?.name ?? null, ownerCity: account?.city ?? null,
+}))));
 
 // Promised in an agreed swap or giveaway: other people stop seeing it. A swap that falls through puts it back.
 

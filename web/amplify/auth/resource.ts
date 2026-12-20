@@ -6,7 +6,9 @@ import { body, subject } from './email';
 // Google client ID/secret live in Amplify secrets: `npx ampx sandbox secret set GOOGLE_CLIENT_ID` (and _SECRET).
 // The Google client's redirect URI must be https://<oauth.domain from amplify_outputs.json>/oauth2/idpresponse.
 // Both the local dev server and the hosted site (Amplify Hosting app d36xtlg4z8wfey, branch main) may sign in.
-const urls = ['http://localhost:5173/', 'https://main.d36xtlg4z8wfey.amplifyapp.com/'];
+// AWS_BRANCH is set only in the Amplify Hosting build, so the production pool never accepts a localhost callback.
+const live = 'https://main.d36xtlg4z8wfey.amplifyapp.com/';
+const urls = process.env.AWS_BRANCH ? [live] : ['http://localhost:5173/', live];
 
 export const auth = defineAuth({
   loginWith: {
