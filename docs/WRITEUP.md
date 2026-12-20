@@ -6,27 +6,25 @@ Winter Hacks (WeMakeDevs × AWS Builder Center), 17 to 20 December 2026. Built s
 
 ## The problem
 
-Every December or any festive season, people in India end up with gifts they will never use. Three pressure cookers. A smartwatch still in its box. Diwali and wedding season fill the cupboard before Christmas even starts.
+Every festive season, people in India end up with gifts they will never use. Three pressure cookers. A smartwatch still in its box. Diwali and wedding season fill the cupboard before Christmas even starts.
 
-Selling them leaves you with a bit of guilt somewhere, Swapping them sounds easy. But it means sending a parcel to a stranger and hoping they send one back. Most people won't take that risk, so the gifts stay sealed.
+Selling a gift someone chose for you feels a little wrong. Swapping sounds easier. But it means sending a parcel to a stranger and hoping they send one back. Most people won't take that risk, so the gifts stay sealed.
 
-This was the core concept of be the real Santa - People swap there gifts with something they want they give their gift and recieve through a safe secure way which people can trust
-
+That is the idea behind The Real Santa: people swap the gifts they won't use for ones they will, through a handover that is safe enough to trust a stranger with.
 
 ## How a swap works
 
-You list a gift with a photo. Someone asks for it. You pick one of their gifts in return, give yours away free, if you wanna give, or say no. (they also add a note there)
+You list a gift with a photo. Someone asks for it, and can add a note. You pick one of their gifts in return, give yours away free if you want to, or say no.
 
-If you both agree, each of you pays a deposit worth the gift you will receive. So if you are getting a ₹1,500 cooker, you put down ₹1,500. Send the wrong thing, or keep theirs and send nothing, and your deposit pays them back. ( claude this method is esorc something right list that method here)
+If you both agree, each of you pays a refundable deposit worth the gift you will receive. So if you are getting a ₹1,500 cooker, you put down ₹1,500. This works like **escrow**: the money is held by the payment gateway, never by the other person, and released only when the swap ends. Send the wrong thing, or keep theirs and send nothing, and your deposit pays them back.
 
-Then one courier collects both parcels. Before sending, each person photographs the packed gift. Amazon Rekognition i tried to use bedrock for that but on free tier it was not available so Rekognition is just a mockup for the bedrock, it compares that photo with the listing and tells the receiver if it looks like the same thing, before the parcel arrives. The other person sees your PIN code, never your address.
+Then one courier collects both parcels. Before sending, each person photographs the packed gift, and **Amazon Rekognition** compares that photo with the listing. The receiver sees whether it looks like the same thing before the parcel even arrives. I first built this step for Amazon Bedrock, but Bedrock is not yet enabled on my new AWS account, so Rekognition does the comparison for now. The other person sees your PIN code, never your address.
 
-You open the box. If it matches, you tap "It matches" and both deposits come back. If it doesn't, you report it in future the reported issue will be addresed by a RAG based agent as of now i got no access to implement, both parcels go back, and the other person's deposit covers the return shipping. Whatever is left goes to you.
+You open the box. If it matches, you tap "It matches" and both deposits come back. If it doesn't, you report it. Both parcels go back, and the other person's deposit covers the return shipping. Whatever is left goes to you.
 
-I tested that last case with my own two accounts(One account must be in incognito). One account reported "this is not that". Both parcels were sent back, and the other account's ₹500 deposit paid two return shipments plus the first account's shipping. The ₹203 left over went to the person who was wronged.
+I tested that case with my own two accounts, one of them in an incognito window. One account reported "this is not that". Both parcels were sent back, and the other account's ₹500 deposit paid two return shipments plus the first account's shipping. The ₹203 left over went to the person who was wronged.
 
-Claude write here if the parcel was not returned by one of the user 
-
+**What if someone never hands their parcel over?** If the courier can't collect a parcel, the swap is called off and any parcel already collected goes back to its sender. If one person already received the other's gift and never sent theirs, they keep it, but their deposit, which is worth exactly that gift, goes to the person they took it from. Nobody walks away out of pocket. A pickup that simply failed is not treated as cheating: deposits come back, and only the cost of returning the other parcel comes out of the shipping that person paid.
 
 ## How it is built
 
@@ -55,9 +53,9 @@ The one rule I held to: **the browser never decides anything about a swap.** Eve
 
 Automated tests cover the swap rules, the money, the courier steps, photo naming and the chat. On top of that I had separate AI reviewers do two full click-through passes with real test accounts, a security review, a design review and a speed check. They found about 20 problems. I fixed them and ran the passes again.
 
-(Then I had Claude Code drive two browsers through every path on the live site, as a judge would, signed in as my two real accounts: a full swap to the end, a free giveaway, saying no and offering something else, asking again, withdrawing, and cancelling after a yes.
+Finally, I had Claude Code drive two browsers through every path on the live site, as a judge would, signed in as my two real accounts: a full swap to the end, a free giveaway, saying no and offering something else, asking again, withdrawing, and cancelling after a yes.
 
-That run caught a bug no automated test had. My Google account could not act on its own swap. The server said "That request is not yours." Amplify saves a Google user under their username, `google_117…`, while the server was comparing account ids, which only match for email accounts. The server now checks both. The same run found three smaller issues: you could not ask for a gift again after a failed swap, Rekognition offered "Maroon" as a gift name, and two buttons had confusing labels. All four were fixed before I submitted.) is this necessary
+That run caught a bug no automated test had: my Google account could not act on its own swap ("That request is not yours"). Amplify saves a Google user under their username, `google_117…`, while the server was comparing account ids, which only match for email accounts. The server now checks both. Three smaller issues were fixed the same night.
 
 **To try two accounts at once,** use one normal window and one incognito window, or two different browsers. Tabs in the same browser share one login.
 
@@ -69,7 +67,7 @@ That run caught a bug no automated test had. My Google account could not act on 
 
 **graphify** kept a map of the codebase, so the AI could find the right file without rereading the whole project.
 
-I also tried **AWS PartyRock** for a swap ideas helper. It sent people off the site in the middle of listing a gift, so I took it out. and its not a fit for what i am doing 
+I also tried **AWS PartyRock** for a swap ideas helper. It sent people off the site in the middle of listing a gift, and a separate playground app was not the right fit for this product, so I took it out.
 
 ## What is not real yet
 
@@ -83,8 +81,14 @@ SES is in sandbox mode, so swap emails only reach verified addresses. Everyone s
 
 The 12 gifts from Ananya, Rohan and the others belong to sample people who answer on their own, so one person can try a whole swap.
 
-## Next
+## What comes next
 
-Real payments with held deposits, a real courier, Bedrock prices once access comes through, and email from our own domain.
+1. **Real money, held safely.** Move from the demo checkout to real Razorpay payments with an escrow account for deposits, and pay refunds and payouts straight to UPI.
+2. **A real courier.** Swap the stand-in for a courier API such as Delhivery or Shiprocket, using the same signed webhook the app already uses.
+3. **An AI agent for problem reports.** When someone reports a problem, a RAG-based agent on Amazon Bedrock reads both packing photos, the listing and the courier history, then suggests who is right before a person reviews it. It needs Bedrock access, which my account is still waiting for.
+4. **Bedrock for listings.** Name the gift, find its price in India and estimate its weight from one photo.
+5. **Emails that reach everyone.** Get SES production access with our own domain, so swap emails and sign-up codes reach every user, not just verified addresses.
+6. **Matching by meaning.** Match "something for my kitchen" to a pressure cooker, not only exact words.
+7. **Trust over time.** Ratings after each swap, and strikes for people who fail a handover, kept on the server so nobody can edit their own record.
 
 The other person can be a total stranger. Their deposit is what keeps them honest.
