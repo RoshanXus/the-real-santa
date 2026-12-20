@@ -19,9 +19,14 @@
   "20": "gift-scout/handler.ts",
   "21": "pay.js",
   "22": "shipping.js",
-  "23": "Winter pixel-snow website design reference sheet",
-  "24": "match.js",
-  "25": "HeroScene.jsx",
-  "26": "hero.png gift-stack cut-out",
-  "27": "Tabs"
+  "23": "devDependencies",
+  "24": "proof-check.ts",
+  "25": "dependencies",
+  "26": "scripts",
+  "27": "vite",
+  "28": "@aws-sdk/client-ssm",
+  "29": "esbuild",
+  "30": "tsx",
+  "31": "@types/node",
+  "32": "typescript"
 }

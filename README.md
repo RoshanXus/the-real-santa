@@ -34,6 +34,7 @@ Everything runs on AWS in **Mumbai (ap-south-1)**. The site is hosted on **AWS A
 | **AWS Secrets Manager** | The secret the courier and our server sign every message with: generated once, never seen by anyone, kept across deploys. |
 | **Amazon EventBridge** | A 5-minute schedule that books any paid-up swap whose courier booking failed, checks the payment gateway for payments made just before a tab was closed, and sends refunds that are due, so nothing waits for someone to reopen the app. |
 | **Amazon CloudWatch + Amazon SNS + Amazon SQS** | Alarms on the swap server, the photo lookup, the chat, the webhook's 5xx errors and the dead-letter queue, all sent to an SNS topic that emails the team. A 5-minute sweep that keeps failing (after Lambda's retry) lands in an SQS dead-letter queue. |
+| **Amazon SES** | Swap emails. When a swap changes (a new request, a proposal, a yes or no, a parcel sent or delivered, a problem reported, a swap done or called off), the swap server looks up the right person's address in Cognito and emails them only what changed, with a link back. A missing or bounced address never blocks the swap; bounces and complaints go on SES's suppression list. |
 | **Amazon S3** (Amplify Storage) | Gift photos and packing (proof-of-dispatch) photos, under `gifts/<your identity id>/`. Only you can upload or delete yours; logged-in users can view them through short-lived signed links. |
 | **Amazon Rekognition** (+ **Amazon Textract**) | The AI that runs today, in Mumbai. The photo on the List a gift form fills the form in by itself: `DetectLabels` says what the object is, `DetectText` reads the brand, product name and size printed on its box, and the two are combined into a name like "Prestige Popular pressure cooker, 2 litre". Textract's `DetectDocumentText` runs alongside to read small print, once the account is cleared for it. The lister adds the price. `DetectModerationLabels` checks every photo and refuses unsafe ones. **Packing check:** when someone sends a gift, the swap server has Rekognition compare their packing photo with the listing photo (read straight from S3) and tells the receiver whether it looks like the listing, before the parcel even arrives. |
 | **Amazon Bedrock** | Built and deployed, waiting for account access (see Honest notes): Amazon Nova 2 Lite with web grounding adds the price in India and the weight to the photo lookup, citing its sources, and writes **Chat with Santa**'s answers. |
@@ -59,6 +60,7 @@ flowchart LR
   bridge --- secrets[Secrets Manager<br/>+ SSM Parameter Store]
   sched[EventBridge<br/>every 5 min] --> bridge
   bridge -.->|failed sweep| dlq[(SQS DLQ)]
+  bridge -->|swap updates| ses[SES email]
   alarms[CloudWatch alarms] --> sns[SNS email]
 ```
 
@@ -68,7 +70,7 @@ flowchart LR
 | --- | --- | --- |
 | Security | Apps can only read a swap; every change goes through one Lambda that checks who's asking and which fields they may set. Signed courier reports (HMAC, 1-hour replay window) with the secret in Secrets Manager. Photo type, size and moderation checks. Addresses only reach the courier. | Per-user rate limits live in each Lambda's memory, so they slow abuse rather than cap it; a real launch adds AWS WAF on AppSync. A gift's owner can edit their own listing row, so availability and deposits are decided from the swap requests (server-written only), not from the listing. |
 | Reliability | Conditional writes on a revision number, so two people acting at once can't overwrite each other. Idempotent webhook and refunds (a refund is claimed before it's sent). Deposits are fixed when a swap is agreed; a problem report can be disputed, holding both deposits. A 5-minute sweep retries what failed, with a dead-letter queue and alarms. | Fine at demo scale; the sweep and profile lookups scan tables, which wants a DynamoDB index before real traffic. |
-| Operations | Every push builds, runs the 61 tests, then deploys (`amplify.yml`). Alarms email the team. | No tracing (X-Ray) or custom log retention yet. |
+| Operations | Every push builds, runs the 66 tests, then deploys (`amplify.yml`). Alarms email the team. | No tracing (X-Ray) or custom log retention yet. |
 | Cost | Everything is serverless and on-demand: idle costs close to nothing. | Bedrock calls would be the main cost; they're rate-limited per user. |
 | Performance | Mumbai region for Indian users; images shrunk in the browser before upload. | Bedrock runs in us-east-1, where web grounding is available. |
 
@@ -140,13 +142,14 @@ Agreed gifts are sent, not met for. The app books the courier itself, and every 
 - **The payment gateway is a stand-in.** The Razorpay calls are written (orders, payment check, capture, refunds) but run only with test keys, which need a Razorpay account with business details. Payouts to a UPI ID are recorded, not sent: sending them needs RazorpayX (or Razorpay Route) on a verified business account. A real launch also needs escrow rules for deposits, and strikes or bans for people who fail a handover, kept by a backend function so nobody can edit their own record.
 - **Matching is word-based for now:** whole words from your wants list, with plurals and a small list of related words ("kitchen" finds a pressure cooker, "clothes" finds a kurta).
 - **Bedrock access is pending on this AWS account.** The photo lookup is built and deployed, but Bedrock answers "Operation not allowed" for every model on this account (an account-level check AWS runs on new accounts), so until AWS lifts it, Amazon Rekognition (with Textract) does the photo work: it names the gift and its category, and you add the price yourself. Chat with Santa answers from the FAQ directly.
-- Cognito's built-in email sender allows about 50 emails a day. A real launch would move to Amazon SES.
+- **Swap emails are in SES sandbox mode.** SES only delivers to verified addresses until AWS grants production access, and AWS asks for a verified domain first, so for now the emails reach the team's own address and everyone else sees the same updates in the app.
+- Cognito's built-in email sender allows about 50 emails a day. A real launch would move sign-up codes to Amazon SES too.
 
 ## What's next
 
 - Matching with an AI agent on Amazon Bedrock, beyond words in your wants list.
 - Amazon Bedrock describes the packing photo in words, alongside Rekognition's check, once Bedrock is allowed on the account.
-- A custom domain.
+- A custom domain, then SES production access so every swap email reaches its person.
 
 ## More detail
 
@@ -197,7 +200,7 @@ npm run dev
 
 For Google login, the OAuth client's redirect URI is `https://<oauth domain from amplify_outputs.json>/oauth2/idpresponse`.
 
-Tests: `npm test` runs 61, covering the swap server's rules (who may make each move, that the app can't fake a payment, that a gift can be promised only once) against an in-memory DynamoDB stand-in, the packing-photo check, the matching and refund rules, the courier's signatures and forged pickup IDs, the photo lookup's guards, the box-text naming (recorded cases from real photos) and Chat with Santa's retrieval. `npm run check` adds the backend type-check. Every Amplify build runs the tests before deploying (and the deploy type-checks the backend): a failing test stops the deploy.
+Tests: `npm test` runs 66, covering the swap server's rules (who may make each move, that the app can't fake a payment, that a gift can be promised only once) against an in-memory DynamoDB stand-in, the packing-photo check, who gets which swap email, the matching and refund rules, the courier's signatures and forged pickup IDs, the photo lookup's guards, the box-text naming (recorded cases from real photos) and Chat with Santa's retrieval. `npm run check` adds the backend type-check. Every Amplify build runs the tests before deploying (and the deploy type-checks the backend): a failing test stops the deploy.
 
 ## Project layout
 

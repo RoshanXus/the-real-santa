@@ -7,6 +7,7 @@ import { loadSecret, makePickupId, STATUSES, verify, type CourierEvent } from '.
 import { change, client, giftsOf, legsOf, now, parse, profileOf, releaseGifts, subOf, sideOf, type Side } from './store';
 import { payBack, payCheck, payStart, pendingOrders } from './pay';
 import { askFor, removeAsk, updateSwap } from './swap';
+import { deliveredUpdate, sendMail, tell, updatesFor } from './notify';
 
 // Our server for requests and the courier. Ways in:
 // - AppSync mutations from the apps: askFor, updateSwap, removeAsk (swap.ts), payStart and payCheck (pay.ts, Razorpay),
@@ -183,6 +184,7 @@ async function demoReport(askId: string, kind: string, reason: string | null | u
 async function admin(event: any) {
   if (event.admin === 'getAsk') return (await client.models.Ask.get({ id: event.askId })).data;
   if (event.admin === 'webhookUrl') return callback(); // where bookings tell the courier to report
+  if (event.admin === 'mailTest') return sendMail(process.env.MAIL_FROM ?? '', { subject: 'Test from The Real Santa', line: 'Swap emails through Amazon SES work.' });
   if (event.admin !== 'deleteAsk') return { error: 'Unknown admin action' };
   const { data: a } = await client.models.Ask.get({ id: event.askId });
   if (!a) return { deleted: false };
@@ -208,8 +210,10 @@ async function webhook(event: any) {
   // hour change nothing either: each step counts once.)
   if (!(Math.abs(Date.now() - Date.parse(e.at)) < REPLAY_MS)) return reply(400, { error: 'Report too old' });
   let answer = { statusCode: 200, body: { stop: false } as object };
+  let delivered: any = null; // the request, when this report is the parcel's first delivery
   try {
     await change(e.ref, (a) => {
+      delivered = null;
       const c: Courier = parse(a.courier) ?? { pickupId: '', bookedAt: '', events: {} };
       const list = c.events[e.side] ?? [];
       const has = (s: string) => list.some((x) => x.s === s);
@@ -250,12 +254,14 @@ async function webhook(event: any) {
       const after = { ...a, ...fields };
       if (journey(after, legsOf(a)).phase === 'done') fields.status = 'done';
       ok(over({ ...after, ...fields }));
+      if (e.status === 'delivered') delivered = a;
       return fields;
     });
   } catch (err: any) {
     if (err?.message === 'No such request.') return reply(200, { stop: true });
     return reply(500, { error: err?.message ?? 'Failed' });
   }
+  if (delivered) await tell(delivered, [deliveredUpdate(delivered, e.side)]); // the receiver: time to open it and check
   // A missed pickup or a refusal calls the swap off: send the collected parcels back.
   if (e.status === 'pickup_failed' || e.status === 'refused') await orderReturns(e.ref).catch((err) => console.warn('Return not ordered', e.ref, err?.message));
   // Finished, or every parcel is back home: refunds go out.
@@ -284,10 +290,18 @@ export const handler = async (event: any) => {
   if (!sub) throw new Error('Log in first.');
   const args = event?.arguments ?? {};
   switch (event?.info?.fieldName ?? event?.fieldName) {
-    case 'askFor': return askFor(args.giftId, args.note, sub);
+    case 'askFor': {
+      const had = (await client.models.Ask.get({ id: `${args.giftId}.${sub}` })).data;
+      const id = await askFor(args.giftId, args.note, sub);
+      const a = !had && id ? (await client.models.Ask.get({ id })).data : null;
+      if (a) await tell(a, updatesFor(null, a)); // the owner hears about a new request by email
+      return id;
+    }
     case 'updateSwap': {
+      const before = (await client.models.Ask.get({ id: args.askId })).data;
       const a = await updateSwap(args.askId, args.fields, sub);
       if (a) await settleUp(a.id, sub);
+      if (a && before) await tell(a, updatesFor(before, a));
       return 'ok';
     }
     case 'payStart': return payStart(args.askId, args.field, sub);

@@ -13,6 +13,7 @@ import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
+import { EmailIdentity, Identity } from 'aws-cdk-lib/aws-ses';
 import { auth } from './auth/resource';
 import { data } from './data/resource';
 import { storage } from './storage/resource';
@@ -105,6 +106,18 @@ backend.giftScout.resources.lambda.addToRolePolicy(new PolicyStatement({ actions
 backend.courierBridge.addEnvironment('PHOTO_BUCKET', backend.storage.resources.bucket.bucketName);
 backend.storage.resources.bucket.grantRead(bridge, 'gifts/*');
 bridge.addToRolePolicy(new PolicyStatement({ actions: ['rekognition:DetectLabels', 'rekognition:DetectText'], resources: ['*'] }));
+
+// Swap updates by email through Amazon SES: a new request, an offer, an agreed swap, a delivery, a problem. Addresses
+// are looked up in Cognito when sending. The sender is ALERT_EMAIL (kept out of the repo); its SES identity belongs to
+// the live branch's build (sandboxes share the account, and an identity can exist only once).
+const mailFrom = process.env.ALERT_EMAIL;
+if (mailFrom) {
+  if (process.env.AWS_BRANCH) new EmailIdentity(Stack.of(bridge), 'SwapMailSender', { identity: Identity.email(mailFrom) });
+  backend.courierBridge.addEnvironment('MAIL_FROM', mailFrom);
+}
+backend.courierBridge.addEnvironment('USER_POOL_ID', backend.auth.resources.userPool.userPoolId);
+bridge.addToRolePolicy(new PolicyStatement({ actions: ['ses:SendEmail'], resources: ['*'] }));
+bridge.addToRolePolicy(new PolicyStatement({ actions: ['cognito-idp:AdminGetUser'], resources: [backend.auth.resources.userPool.userPoolArn] }));
 
 // "Ask Santa" writes its answers with Amazon Nova 2 Lite (same model and regions as the photo lookup).
 backend.santaHelp.resources.lambda.addToRolePolicy(new PolicyStatement({
