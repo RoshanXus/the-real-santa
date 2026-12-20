@@ -7,7 +7,7 @@ import { loadSecret, makePickupId, STATUSES, verify, type CourierEvent } from '.
 import { change, client, giftsOf, legsOf, now, parse, profileOf, releaseGifts, subOf, sideOf, type Side } from './store';
 import { payBack, payCheck, payStart, pendingOrders } from './pay';
 import { askFor, removeAsk, updateSwap } from './swap';
-import { deliveredUpdate, sendMail, tell, updatesFor } from './notify';
+import { deliveredUpdate, demoUpdates, sendMail, tell, updatesFor } from './notify';
 
 // Our server for requests and the courier. Ways in:
 // - AppSync mutations from the apps: askFor, updateSwap, removeAsk (swap.ts), payStart and payCheck (pay.ts, Razorpay),
@@ -185,6 +185,11 @@ async function admin(event: any) {
   if (event.admin === 'getAsk') return (await client.models.Ask.get({ id: event.askId })).data;
   if (event.admin === 'webhookUrl') return callback(); // where bookings tell the courier to report
   if (event.admin === 'mailTest') return sendMail(process.env.MAIL_FROM ?? '', { subject: 'Test from The Real Santa', line: 'Swap emails through Amazon SES work.' });
+  if (event.admin === 'mailDemo') { // one of each swap email, to the sender's own (verified) address
+    const sent: string[] = [];
+    for (const u of demoUpdates()) if (await sendMail(process.env.MAIL_FROM ?? '', u)) sent.push(u.subject);
+    return sent;
+  }
   if (event.admin !== 'deleteAsk') return { error: 'Unknown admin action' };
   const { data: a } = await client.models.Ask.get({ id: event.askId });
   if (!a) return { deleted: false };

@@ -42,6 +42,20 @@ export const deliveredUpdate = (a: any, sender: Side): Update => ({
   line: `Open it and check it against the listing. Tap "It matches" in the app, or report a problem within 48 hours.`,
 });
 
+// One of each email a swap can send, with sample people, so the whole set can be checked in a real inbox.
+export function demoUpdates(): Update[] {
+  const base = { askerName: 'Rohan Mehta', ownerName: 'Ananya Rao', giftTitle: 'pressure cooker', offerTitle: 'board game', status: 'asked' };
+  const at = (s: object) => ({ ...base, ...s });
+  return [
+    ...updatesFor(null, base),
+    ...['proposed', 'accepted', 'given', 'declined', 'rejected'].flatMap((status) => updatesFor(base, at({ status }))),
+    updatesFor(base, at({ status: 'cancelled' }))[0],
+    deliveredUpdate(base, 'owner'),
+    ...updatesFor(base, at({ askerGot: 'problem', askerIssue: 'The box had a mug set, not a pressure cooker.' })),
+    updatesFor(base, at({ status: 'done' }))[0],
+  ];
+}
+
 const ses = new SESv2Client({});
 const cognito = new CognitoIdentityProviderClient({});
 

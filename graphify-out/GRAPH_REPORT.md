@@ -1,17 +1,17 @@
 # Graph Report - aws hackathon  (2026-12-20)
 
 ## Corpus Check
-- 71 files · ~77,945 words
+- 71 files · ~79,018 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 
 ## Summary
-- 701 nodes · 1648 edges · 33 communities (24 shown, 9 thin omitted)
+- 703 nodes · 1655 edges · 33 communities (24 shown, 9 thin omitted)
 - Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 62 edges (avg confidence: 0.84)
 - Token cost: 90,190 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `744a2f9d`
+- Built from commit: `e960a503`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -40,13 +40,13 @@
 - pay.js
 - shipping.js
 - devDependencies
-- proof-check.ts
+- Thumb
 - dependencies
 - scripts
 - vite
 - @aws-sdk/client-ssm
 - esbuild
-- tsx
+- aws-cdk-lib
 - @types/node
 - typescript
 
@@ -59,19 +59,19 @@
 6. `The Real Santa - Winter Hacks 2026 plan` - 20 edges
 7. `Winter pixel-snow website design reference sheet` - 19 edges
 8. `SendStep()` - 18 edges
-9. `Handover()` - 17 edges
-10. `legsOf()` - 17 edges
+9. `legsOf()` - 17 edges
+10. `Handover()` - 17 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `Hero status tag (gift-tag status card)` --references--> `Live()`  [AMBIGUOUS]
   DESIGN.md → web/src/App.jsx
-- `hero.png gift-stack cut-out` --references--> `HeroScene`  [INFERRED]
-  DESIGN.md → web/src/App.jsx
-- `Nav with segmented tabs and count pill` --references--> `Tabs()`  [INFERRED]
-  DESIGN.md → web/src/App.jsx
+- `WebGL hero: the gift that leans toward you` --references--> `HeroScene()`  [INFERRED]
+  DESIGN.md → web/src/HeroScene.jsx
 - `Photo to listing via Bedrock vision` --references--> `ListGift()`  [INFERRED]
   PLAN.md → web/src/App.jsx
-- `Item cards as gift tags` --references--> `MyGifts()`  [INFERRED]
+- `Photo to listing via Bedrock vision` --references--> `shrink()`  [INFERRED]
+  PLAN.md → web/src/image.js
+- `Nav with segmented tabs and count pill` --references--> `Tabs()`  [INFERRED]
   DESIGN.md → web/src/App.jsx
 
 ## Import Cycles
@@ -85,31 +85,31 @@
 
 ### Community 0 - "The Real Santa design spec"
 Cohesion: 0.06
-Nodes (44): Collage, hand-crafted objects (reference), Empty states with cut-out image, Fonts: Fraunces + Instrument Sans, Graza (reference), GSAP choreography (load timeline, scroll-out, reveals), hero.png gift-stack cut-out, Hero layout (12-col grid, marigold disc, hero.png overlap), Hero satellite planes with parallax (+36 more)
+Nodes (50): Collage, hand-crafted objects (reference), Empty states with cut-out image, Fonts: Fraunces + Instrument Sans, Graza (reference), GSAP choreography (load timeline, scroll-out, reveals), hero.png gift-stack cut-out, Hero layout (12-col grid, marigold disc, hero.png overlap), Hero satellite planes with parallax (+42 more)
 
 ### Community 1 - "web/package.json"
 Cohesion: 0.20
-Nodes (9): aws-cdk-lib, @aws-sdk/client-bedrock-runtime, constructs, aws-cdk-lib@^2.279.0, @aws-sdk/client-bedrock-runtime@^3.1194.0, constructs@^10.8.1, name, private (+1 more)
+Nodes (9): @aws-sdk/client-bedrock-runtime, @aws-sdk/client-sesv2, @aws-sdk/client-textract, @aws-sdk/client-bedrock-runtime@^3.1194.0, @aws-sdk/client-sesv2@^3.1194.0, @aws-sdk/client-textract@^3.1194.0, name, private (+1 more)
 
 ### Community 2 - "App.jsx"
 Cohesion: 0.11
-Nodes (29): ago(), AskDialog(), AskLists(), AVATAR_COLORS, blank, Browse(), COURIERS, Empty() (+21 more)
+Nodes (24): Account(), ago(), AuthShell(), Avatar(), AVATAR_COLORS, blank, CloudAuth(), submit() (+16 more)
 
 ### Community 3 - "cloud.js"
 Cohesion: 0.12
-Nodes (29): useSigned(), addGift(), ASK_FIELDS, auth, bookCourier(), cloud, deleteAsk(), demoReport() (+21 more)
+Nodes (29): useSigned(), addGift(), ASK_FIELDS, auth, bookCourier(), cloud, deleteAsk(), googleOn (+21 more)
 
 ### Community 4 - "MoneyGuide.jsx"
-Cohesion: 0.16
-Nodes (9): CASES, EXAMPLE, LEGS, MoneyGuide(), openGuide(), rs(), Side(), STEPS (+1 more)
+Cohesion: 0.17
+Nodes (8): CASES, EXAMPLE, LEGS, openGuide(), rs(), Side(), STEPS, WHERE
 
 ### Community 5 - "Swap Matching Engine"
-Cohesion: 0.11
-Nodes (23): Copy rules (Be the real Santa), Free item marigold sticker / Ask for it, Item cards as gift tags, Wants chips, Amazon Bedrock ap-south-1, Direct swaps (mutual wants), Give away free option, Hide from the giver (+15 more)
+Cohesion: 0.12
+Nodes (22): Copy rules (Be the real Santa), Free item marigold sticker / Ask for it, Wants chips, Amazon Bedrock ap-south-1, Direct swaps (mutual wants), Give away free option, Hide from the giver, Layer 3: Amplify hosting, agent chat, city filter (+14 more)
 
 ### Community 6 - "how.jsx"
 Cohesion: 0.07
-Nodes (45): lucide-react, react, react-dom, askOn, askSanta(), Box(), Coin(), House() (+37 more)
+Nodes (51): lucide-react, react, react-dom, askOn, askSanta(), reducedMotion(), richMotion(), useLenis() (+43 more)
 
 ### Community 9 - "The Real Santa"
 Cohesion: 0.05
@@ -128,24 +128,24 @@ Cohesion: 0.11
 Nodes (21): @aws-amplify/backend, body(), subject, auth, urls, alerts, backend, courierApi (+13 more)
 
 ### Community 15 - "SendStep"
-Cohesion: 0.18
-Nodes (20): AddressStep(), clock(), dayLabel(), DepositStep(), Dispute(), DoorStep(), Handover(), handoverTodo() (+12 more)
+Cohesion: 0.15
+Nodes (22): AddressStep(), clock(), dayLabel(), DepositStep(), Dispute(), DoorStep(), Handover(), IncomingStep() (+14 more)
 
 ### Community 16 - "courier-mock/handler.ts"
 Cohesion: 0.20
 Nodes (19): finished(), handler(), report(), run(), sendBack(), sleep(), CourierEvent, DOOR_S (+11 more)
 
 ### Community 17 - "ListGift"
-Cohesion: 0.19
-Nodes (14): List a gift form (drop zone + fields), Field(), ListGift(), lookUp(), pick(), Photo(), rupees(), Scout() (+6 more)
+Cohesion: 0.24
+Nodes (11): List a gift form (drop zone + fields), Field(), ListGift(), lookUp(), pick(), Photo(), describeGift(), edgeFill() (+3 more)
 
 ### Community 18 - "App"
-Cohesion: 0.12
-Nodes (27): Nav with segmented tabs and count pill, View transitions go(v) with tab indicator pill, Account(), AccountStatus(), App(), AuthShell(), Avatar(), CloudAuth() (+19 more)
+Cohesion: 0.20
+Nodes (16): AccountStatus(), App(), AskLists(), firstName(), flash(), handoverTodo(), legs(), oldCard() (+8 more)
 
 ### Community 19 - "retrieve.ts"
-Cohesion: 0.07
-Nodes (28): GiftWrite, Answer, blocked(), brt, calls, handler(), throttle(), df (+20 more)
+Cohesion: 0.06
+Nodes (36): checkProof(), labelsOf(), ProofCheck, proofVerdict(), rek, s3, textOf(), words() (+28 more)
 
 ### Community 20 - "gift-scout/handler.ts"
 Cohesion: 0.07
@@ -156,20 +156,20 @@ Cohesion: 0.29
 Nodes (11): payCheck(), payStart(), Closed, METHODS, MockCheckout(), openCheckout(), rs(), loadCheckout() (+3 more)
 
 ### Community 22 - "shipping.js"
-Cohesion: 0.11
-Nodes (27): SendStep(), putProof(), at(), CHECK_MS, COURIER_STEPS, couriersFor(), delivered(), DEPOSIT_CAP (+19 more)
+Cohesion: 0.12
+Nodes (22): at(), CHECK_MS, COURIER_STEPS, couriersFor(), delivered(), DEPOSIT_CAP, DOOR_STEPS, PICKUP_COURIERS (+14 more)
 
 ### Community 23 - "devDependencies"
 Cohesion: 0.15
-Nodes (13): @aws-amplify/backend-cli, @aws-sdk/client-cognito-identity-provider, @aws-sdk/client-rekognition, @aws-sdk/client-s3, @aws-sdk/client-sesv2, @aws-sdk/client-textract, devDependencies, @aws-amplify/backend-cli@^1.10.1 (+5 more)
+Nodes (13): @aws-amplify/backend-cli, @aws-sdk/client-cognito-identity-provider, @aws-sdk/client-rekognition, @aws-sdk/client-s3, constructs, tsx, devDependencies, @aws-amplify/backend-cli@^1.10.1 (+5 more)
 
-### Community 24 - "proof-check.ts"
-Cohesion: 0.27
-Nodes (8): checkProof(), labelsOf(), ProofCheck, proofVerdict(), rek, s3, textOf(), words()
+### Community 24 - "Thumb"
+Cohesion: 0.19
+Nodes (15): Item cards as gift tags, AskDialog(), Browse(), Empty(), GiftCard(), HandoverHead(), ItemMeta(), MyGifts() (+7 more)
 
 ### Community 25 - "dependencies"
-Cohesion: 0.14
-Nodes (14): aws-amplify, gsap, @gsap/react, lenis, three, dependencies, aws-amplify@^6.22.3, gsap@^3.15.1 (+6 more)
+Cohesion: 0.17
+Nodes (12): aws-amplify, gsap, @gsap/react, lenis, dependencies, aws-amplify@^6.22.3, gsap@^3.15.1, @gsap/react@^2.1.2 (+4 more)
 
 ### Community 26 - "scripts"
 Cohesion: 0.33
@@ -187,7 +187,7 @@ Nodes (4): vite, @vitejs/plugin-react, vite@^8.4.4, @vitejs/plugin-react@^6.3.1
 
 ## Knowledge Gaps
 - **14 isolated node(s):** `Collage, hand-crafted objects (reference)`, `Graza (reference)`, `Lusion MaxMara Bearing Gifts (reference)`, `Miu Miu: The Holiday Diary (reference)`, `More Nutrition (reference)` (+9 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 182 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 183 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **9 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
@@ -198,11 +198,11 @@ _Questions this graph is uniquely positioned to answer:_
 - **What connects `Collage, hand-crafted objects (reference)`, `Graza (reference)`, `Lusion MaxMara Bearing Gifts (reference)` to the rest of the system?**
   _14 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `The Real Santa design spec` be split into smaller, more focused modules?**
-  _Cohesion score 0.0641025641025641 - nodes in this community are weakly interconnected._
-- **Why does `The Real Santa design spec` connect `The Real Santa design spec` to `App.jsx`, `Swap Matching Engine`, `ListGift`, `App`, `dependencies`?**
+  _Cohesion score 0.05669199298655757 - nodes in this community are weakly interconnected._
+- **Why does `The Real Santa design spec` connect `The Real Santa design spec` to `Swap Matching Engine`, `how.jsx`, `ListGift`, `Thumb`, `dependencies`?**
   _High betweenness centrality (0.088) - this node is a cross-community bridge._
 - **Should `App.jsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.11174242424242424 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.11396011396011396 - nodes in this community are weakly interconnected._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._

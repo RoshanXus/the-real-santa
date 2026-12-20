@@ -20,13 +20,13 @@
   "21": "pay.js",
   "22": "shipping.js",
   "23": "devDependencies",
-  "24": "proof-check.ts",
+  "24": "Thumb",
   "25": "dependencies",
   "26": "scripts",
   "27": "vite",
   "28": "@aws-sdk/client-ssm",
   "29": "esbuild",
-  "30": "tsx",
+  "30": "aws-cdk-lib",
   "31": "@types/node",
   "32": "typescript"
 }

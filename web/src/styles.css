@@ -84,6 +84,8 @@ h1, h2, h3, .logo, .stats dd, .status-line, .sticker, .empty p {
 .hero-title .ln > * { display: inline-block; }
 .hero-title em { color: var(--sindoor); font-variation-settings: 'SOFT' 100, 'WONK' 1; }
 .lead { font-size: 20px; color: var(--ink-soft); max-width: 36ch; margin-bottom: 32px; }
+/* Two-column hero: the Live card hangs left into the copy column, so the lead wraps short of it. */
+@media (min-width: 1024px) { .hero-copy .lead { max-width: min(36ch, 30vw); } }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; }
 
 .hero-art { grid-column: 7 / -1; grid-row: 1; position: relative; }

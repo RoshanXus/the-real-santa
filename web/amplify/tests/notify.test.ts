@@ -1,7 +1,7 @@
 // Swap emails: who hears about which change, and that the email never repeats what the person did themself.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mailBody, updatesFor } from '../functions/courier-bridge/notify.ts';
+import { demoUpdates, mailBody, updatesFor } from '../functions/courier-bridge/notify.ts';
 
 const ask = { id: 'k.a1', giftTitle: 'Electric kettle', askerName: 'Raj Kumar', ownerName: 'Ana Rao', offerTitle: 'Brass lamp', status: 'sent' };
 
@@ -28,4 +28,10 @@ test('a problem report tells the parcel\'s sender, once', () => {
 
 test('the email escapes what people typed', () => {
   assert.ok(!mailBody({ subject: '<b>x</b>', line: '"><script>' }).html.includes('<script>'));
+});
+
+test('the demo set has one of each email, all different', () => {
+  const subjects = demoUpdates().map((u) => u.subject);
+  assert.equal(subjects.length, 10);
+  assert.equal(new Set(subjects).size, 10);
 });
