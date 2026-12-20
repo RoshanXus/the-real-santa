@@ -85,3 +85,8 @@ test('a cooker is named a cooker, not the "Cooking Pan" Rekognition also sees', 
   const r = nameFrom(labels([['Cookware', 97], ['Cooking Pan', 90, ['Cookware']], ['Cooker', 70, ['Appliance']]]), null, null);
   assert.equal(r.title, 'Cooker');
 });
+
+test('other things the photo looked like are offered as suggestions', () => {
+  const r = nameFrom(labels([['Cookware', 97], ['Cooking Pan', 90, ['Cookware']], ['Cooker', 70, ['Appliance']]]), null, null);
+  assert.ok(r.labels.includes('Cooker') && r.labels.includes('Cooking pan'));
+});

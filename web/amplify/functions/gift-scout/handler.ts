@@ -22,6 +22,7 @@ type Scout = {
   title: string; category: string; condition: string | null; lo: number; hi: number;
   weightKg: number | null; priced: 'web' | 'estimate' | 'none'; sources: { title: string; url: string }[];
   via: 'bedrock' | 'rekognition'; words: string[]; // words read off the box, for the lister to tap into the title
+  labels: string[]; // other things the photo looked like (Rekognition), also offered to tap
 };
 
 async function rekLook(bytes: Uint8Array) {
@@ -165,6 +166,7 @@ export const handler = async (event: { arguments: { image: string }; identity?: 
     weightKg: Number(seen.weightKg) > 0 ? Math.round(Number(seen.weightKg) * 10) / 10 : null,
     priced: via === 'bedrock' ? 'estimate' : 'none', sources: [], via,
     words: Array.isArray(seen.words) ? (seen.words as string[]) : [],
+    labels: Array.isArray(seen.labels) ? (seen.labels as string[]) : [],
   };
 
   // The web search gets what's left of the time budget; if it's slow or fails, the photo estimate stands.

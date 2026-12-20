@@ -104,5 +104,8 @@ export function nameFrom(
   if (size && !title.toLowerCase().includes(size.toLowerCase())) title += `, ${size}`;
   const category = kindOf(product?.text ?? '') ?? kindOf(name) ?? labels.map((l) => kindOf(l.Name!)).find(Boolean) ?? 'other';
   const words = [...new Set(readable.slice(0, 10).map((l) => l.text))];
-  return { title: title.slice(0, 80), category, words };
+  // Other things Rekognition saw, most specific first: offered as suggestions to tap, never filled in by themselves.
+  const sentence = (n: string) => { const r = RENAME[n.toLowerCase()] ?? n; return r.charAt(0).toUpperCase() + r.slice(1).toLowerCase(); };
+  const seenAlso = [...new Set([...labels.filter(leaf), ...labels].map((l) => sentence(l.Name!)))].slice(0, 4);
+  return { title: title.slice(0, 80), category, words, labels: seenAlso };
 }

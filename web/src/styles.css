@@ -392,6 +392,9 @@ h2:has(+ .browse-bar) { margin-bottom: 16px; }
 .scout .btn { flex: none; }
 .scout small { flex: 1 1 200px; line-height: 1.4; }
 .scout small.error { color: var(--sindoor); }
+/* Tap-to-use name ideas from the photo: one scrolling row, so the form keeps its one-screen height. */
+.scout-ideas { flex-basis: 100%; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.scout-ideas .chip { flex: none; min-height: 32px; padding: 4px 12px; font-size: 13px; }
 .scout a { color: inherit; text-decoration: underline; }
 /* Short phones hide form hints to fit one screen; the lookup's result or error must still show. */
 @media (max-width: 767px) and (max-height: 700px) { .scout small:not(.idle) { display: block; } }

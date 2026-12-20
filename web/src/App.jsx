@@ -941,7 +941,7 @@ function ListGift({ onAdd, guest = false, start = null }) {
           next[k] = v;
           filled.current.add(k);
         };
-        fill('title', r.title, !f.title.trim());
+        // The name is never typed in for you: AI names can be vague or wrong, so they're offered as suggestions to tap.
         fill('category', CATEGORIES.includes(r.category) ? r.category : '', f.category === blank.category);
         fill('condition', CONDITIONS.includes(r.condition) ? r.condition : '', f.condition === blank.condition);
         fill('price', price, !f.price);
@@ -1026,7 +1026,8 @@ function ListGift({ onAdd, guest = false, start = null }) {
           <Field label="About what it cost (₹)" span={3}>
             <input required type="number" min={form.giveaway ? 0 : 1} inputMode="numeric" value={form.price} onChange={set('price')} placeholder="e.g. 1500" />
           </Field>
-          {cloud && <Scout photo={photo} scout={scout} guest={guest} />}
+          {cloud && <Scout photo={photo} scout={scout} guest={guest} title={form.title}
+            onPick={(w) => { filled.current.delete('title'); setForm((f) => ({ ...f, title: (f.title.trim() && !f.title.toLowerCase().includes(w.toLowerCase()) ? `${f.title.trim()} ${w}` : f.title.trim() ? f.title : w).slice(0, 80) })); }} />}
         </div>
         <div className="list-foot">
           <label className="check">
@@ -1041,21 +1042,30 @@ function ListGift({ onAdd, guest = false, start = null }) {
 }
 
 // What the photo lookup did, and that it can be wrong. It runs by itself as soon as a photo is added.
-function Scout({ photo, scout, guest }) {
+function Scout({ photo, scout, guest, title, onPick }) {
   const f = scout.found;
+  // Tap-to-use name ideas: the best guess, other things the photo looked like, words read off the box.
+  const ideas = f ? [...new Map([f.title, ...(f.labels ?? []), ...(f.words ?? [])].filter(Boolean).map((w) => [w.toLowerCase(), w])).values()].slice(0, 6) : [];
   const by = f?.via === 'bedrock' ? 'Amazon Bedrock' : 'Amazon Rekognition';
   return (
     <div className="field span-6 scout">
       <small className={`meta ${scout.error ? 'error' : ''} ${!f && !scout.error && !scout.busy ? 'idle' : ''}`} role="status">
         <ScanSearch size={14} />{' '}
         {scout.error || (f
-          ? <>Filled in by {by} from your photo. It can make mistakes, so check each field.
+          ? <>AI suggestions from {by}: they can be wrong, so check before you use them. Tap a name to use it.
             {f.priced !== 'none' && f.lo > 0 && <> Price new {f.priced === 'web' ? 'online' : '(rough)'}: {rupees([f.lo, f.hi])}{f.weightKg ? `, about ${f.weightKg} kg` : ''}
               {f.sources?.length > 0 && <>, from {f.sources.map((src, i) => <Fragment key={src.url}>{i > 0 && ', '}<a href={src.url} target="_blank" rel="noreferrer">{src.title}</a></Fragment>)}</>}.</>}</>
           : scout.busy ? 'Reading your photo…'
           : guest ? 'Fill it in, then create your account to list it. With an account, AI fills this in from your photo.'
           : photo ? 'Add another photo to fill this in again.' : 'Add a photo of the front of the box, close up: AI fills in the rest.')}
       </small>
+      {ideas.length > 0 && (
+        <div className="scout-ideas" role="group" aria-label="Name suggestions">
+          {ideas.map((w) => (
+            <button key={w} type="button" className="chip" aria-pressed={title.toLowerCase().includes(w.toLowerCase())} onClick={() => onPick(w)}>{w}</button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
