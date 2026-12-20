@@ -190,6 +190,21 @@ async function admin(event: any) {
     for (const u of demoUpdates()) if (await sendMail(process.env.MAIL_FROM ?? '', u)) sent.push(u.subject);
     return sent;
   }
+  if (event.admin === 'wipeAll') { // empties every table for a clean end-to-end test; needs the confirm phrase
+    if (event.confirm !== 'wipe everything') return { error: 'Pass confirm: "wipe everything".' };
+    const deleted: Record<string, number> = {};
+    for (const name of ['Ask', 'Gift', 'UserState'] as const) {
+      const model: any = client.models[name];
+      deleted[name] = 0;
+      let nextToken: string | null | undefined;
+      do {
+        const res: any = await model.list({ limit: 1000, nextToken });
+        for (const row of res.data ?? []) { await model.delete({ id: row.id }); deleted[name]++; }
+        nextToken = res.nextToken;
+      } while (nextToken);
+    }
+    return deleted;
+  }
   if (event.admin !== 'deleteAsk') return { error: 'Unknown admin action' };
   const { data: a } = await client.models.Ask.get({ id: event.askId });
   if (!a) return { deleted: false };

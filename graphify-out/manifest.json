@@ -180,9 +180,9 @@
     "semantic_hash": ""
   },
   "web/amplify/functions/courier-bridge/handler.ts": {
-    "mtime": 1797761321.752141,
-    "seen": 1797761348.0379584,
-    "ast_hash": "8280ad99548a8cca4fc55076fc6197ce",
+    "mtime": 1797761994.252131,
+    "seen": 1797762013.2323103,
+    "ast_hash": "4102b1202073ef834b74c468519e11f7",
     "semantic_hash": ""
   },
   "web/amplify/functions/courier-bridge/resource.ts": {

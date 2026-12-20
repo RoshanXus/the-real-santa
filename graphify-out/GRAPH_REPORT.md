@@ -1,7 +1,7 @@
 # Graph Report - aws hackathon  (2026-12-20)
 
 ## Corpus Check
-- 71 files · ~79,018 words
+- 71 files · ~79,117 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 
@@ -11,7 +11,7 @@
 - Token cost: 90,190 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e960a503`
+- Built from commit: `b4423699`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -65,14 +65,14 @@
 ## Surprising Connections (you probably didn't know these)
 - `Hero status tag (gift-tag status card)` --references--> `Live()`  [AMBIGUOUS]
   DESIGN.md → web/src/App.jsx
+- `Nav with segmented tabs and count pill` --references--> `Tabs()`  [INFERRED]
+  DESIGN.md → web/src/App.jsx
 - `WebGL hero: the gift that leans toward you` --references--> `HeroScene()`  [INFERRED]
   DESIGN.md → web/src/HeroScene.jsx
 - `Photo to listing via Bedrock vision` --references--> `ListGift()`  [INFERRED]
   PLAN.md → web/src/App.jsx
 - `Photo to listing via Bedrock vision` --references--> `shrink()`  [INFERRED]
   PLAN.md → web/src/image.js
-- `Nav with segmented tabs and count pill` --references--> `Tabs()`  [INFERRED]
-  DESIGN.md → web/src/App.jsx
 
 ## Import Cycles
 - None detected.
