@@ -1,7 +1,7 @@
 # Graph Report - aws hackathon  (2026-12-20)
 
 ## Corpus Check
-- 71 files · ~79,117 words
+- 71 files · ~79,153 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 
@@ -11,7 +11,7 @@
 - Token cost: 90,190 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `b4423699`
+- Built from commit: `03a45d1d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -59,20 +59,20 @@
 6. `The Real Santa - Winter Hacks 2026 plan` - 20 edges
 7. `Winter pixel-snow website design reference sheet` - 19 edges
 8. `SendStep()` - 18 edges
-9. `legsOf()` - 17 edges
-10. `Handover()` - 17 edges
+9. `Handover()` - 17 edges
+10. `legsOf()` - 17 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `Hero status tag (gift-tag status card)` --references--> `Live()`  [AMBIGUOUS]
   DESIGN.md → web/src/App.jsx
 - `Nav with segmented tabs and count pill` --references--> `Tabs()`  [INFERRED]
   DESIGN.md → web/src/App.jsx
-- `WebGL hero: the gift that leans toward you` --references--> `HeroScene()`  [INFERRED]
-  DESIGN.md → web/src/HeroScene.jsx
 - `Photo to listing via Bedrock vision` --references--> `ListGift()`  [INFERRED]
   PLAN.md → web/src/App.jsx
-- `Photo to listing via Bedrock vision` --references--> `shrink()`  [INFERRED]
-  PLAN.md → web/src/image.js
+- `Empty states with cut-out image` --references--> `Empty()`  [INFERRED]
+  DESIGN.md → web/src/App.jsx
+- `WebGL hero: the gift that leans toward you` --references--> `HeroScene()`  [INFERRED]
+  DESIGN.md → web/src/HeroScene.jsx
 
 ## Import Cycles
 - None detected.

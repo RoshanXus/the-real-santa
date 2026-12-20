@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "web/src/App.jsx": {
-    "mtime": 1797756204.882597,
-    "seen": 1797756236.7781737,
-    "ast_hash": "8827e9723d3378bf9903c6d3630beae0",
+    "mtime": 1797762479.4220538,
+    "seen": 1797762507.9817457,
+    "ast_hash": "a9afacaaf5dc2a5459f4bc698923e65a",
     "semantic_hash": ""
   },
   "web/src/HeroScene.jsx": {
@@ -66,9 +66,9 @@
     "semantic_hash": "8a91ecabc6c521a005c0eda07c49b633"
   },
   "web/src/styles.css": {
-    "mtime": 1797762283.6895418,
-    "seen": 1797762328.7993362,
-    "ast_hash": "17b3a9b6496add9010adbdf02ada6ae0",
+    "mtime": 1797762472.838775,
+    "seen": 1797762507.9817457,
+    "ast_hash": "73203065571791e827935112097412fc",
     "semantic_hash": ""
   },
   "web/vite.config.js": {

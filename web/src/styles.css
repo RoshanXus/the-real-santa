@@ -36,6 +36,10 @@ h1, h2, h3, .logo, .stats dd, .status-line, .sticker, .empty p {
 /* Nav */
 .nav { position: sticky; top: 0; z-index: 20; background: var(--paper); border-bottom: 1px solid var(--line); }
 .nav-inner { height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+/* "How it works" sits beside the tabs: a page link, so it stays out of the tablist of app views. */
+.nav-end { display: flex; align-items: center; gap: 20px; }
+.nav-link { font: 500 15px var(--sans); color: var(--ink-soft); text-decoration: none; }
+.nav-link:hover { color: var(--pine); text-decoration: underline; text-underline-offset: 4px; }
 .logo { font-size: 24px; font-weight: 600; font-style: italic; color: var(--ink); text-decoration: none; }
 .tabs { position: relative; display: flex; padding: 4px; background: var(--kraft); border-radius: 999px; }
 .tab-pill { position: absolute; top: 4px; left: 0; height: 44px; width: 0; background: var(--ink); border-radius: 999px; }
@@ -433,6 +437,7 @@ button.pill:hover { filter: brightness(0.96); }
 @media (max-width: 767px) {
   body { padding-bottom: 96px; }
   .nav-inner { height: 60px; }
+  .nav-link { font-size: 14px; display: inline-flex; align-items: center; min-height: 44px; }
   .tabs {
     position: fixed; bottom: 12px; left: 12px; right: 12px; background: var(--ink); justify-content: space-between;
     margin-bottom: env(safe-area-inset-bottom);
@@ -916,11 +921,3 @@ select:disabled { opacity: 0.5; cursor: not-allowed; }
 .deposit-why summary { cursor: pointer; font-weight: 600; color: var(--pine); }
 .deposit-why span { display: block; margin-top: 4px; }
 
-/* A quiet text link under the buttons: no resting underline, so it reads as a hint, not a third button. */
-.hero-how {
-  display: inline-flex; align-items: center; gap: 6px; margin-top: 20px; font-size: 15px; font-weight: 500;
-  color: var(--ink-soft); text-decoration: none;
-}
-.hero-how svg { transition: translate 0.2s; }
-.hero-how:hover { color: var(--pine); text-decoration: underline; text-underline-offset: 4px; }
-.hero-how:hover svg { translate: 3px 0; }

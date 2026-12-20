@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight, BookOpen, Check, CheckCheck, Clock, CookingPot, Eye, EyeOff, Gift, Headphones, ImagePlus,
-  ArrowRight, ExternalLink, Lamp, LogOut, MapPin, PackageCheck, PartyPopper, Puzzle, Repeat, ScanSearch, Search, ShieldCheck, Shirt, Trash2, TriangleAlert, Truck, Wind, X,
+  ExternalLink, Lamp, LogOut, MapPin, PackageCheck, PartyPopper, Puzzle, Repeat, ScanSearch, Search, ShieldCheck, Shirt, Trash2, TriangleAlert, Truck, Wind, X,
 } from 'lucide-react';
 import { CATEGORIES, CONDITIONS, items as sampleItems, users } from './data';
 import { communityActivity, findSwaps, wants as wantsItem } from './match';
@@ -553,7 +553,10 @@ export default function App() {
       <nav className="nav">
         <div className="wrap nav-inner">
           <a href="#" className="logo">The Real Santa</a>
-          <Tabs tabs={tabs} view={view} go={go} />
+          <div className="nav-end">
+            <a className="nav-link" href="/how.html">How it works</a>
+            <Tabs tabs={tabs} view={view} go={go} />
+          </div>
         </div>
       </nav>
 
@@ -569,7 +572,6 @@ export default function App() {
             <button className="btn primary" onClick={() => go('list')}>List a gift</button>
             <button className="btn" onClick={() => go('browse')}>Browse gifts</button>
           </div>
-          <a className="hero-how" href="/how.html">How a swap works, with your money safe <ArrowRight size={16} /></a>
         </div>
         <div className={`hero-art ${glReady ? 'gl-ready' : ''}`}>
           <div className="disc" />
