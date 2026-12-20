@@ -1,76 +1,86 @@
-# The Real Santa: swap the gifts you won't use for ones you will
+# The Real Santa
 
-**Live:** https://main.d36xtlg4z8wfey.amplifyapp.com · **Code:** https://github.com/RoshanXus/the-real-santa · Built for Winter Hacks (WeMakeDevs × AWS Builder Center), 17–20 December 2026, solo.
+**Live:** https://main.d36xtlg4z8wfey.amplifyapp.com
+**Code:** https://github.com/RoshanXus/the-real-santa
+Winter Hacks (WeMakeDevs × AWS Builder Center), 17 to 20 December 2026. Built solo.
 
 ## The problem
 
-After the office Secret Santa, Christmas and New Year (and Diwali and wedding season before them), people in India end up with three pressure cookers, five dinner sets and a smartwatch they will never wear. The gifts sit sealed in a cupboard. Selling them feels awkward, and swapping with a stranger feels risky: what if they keep my gift and send nothing, or send a broken one?
+Every December, people in India end up with gifts they will never use. Three pressure cookers. A smartwatch still in its box. Diwali and wedding season fill the cupboard before Christmas even starts.
 
-The Real Santa lets you swap a gift you won't use for one you will, or give it away free, with someone who will actually use it. We match by who will use it, not by price.
+Swapping them sounds easy. But it means sending a parcel to a stranger and hoping they send one back. Most people won't take that risk, so the gifts stay sealed.
 
-## What it does
+I built The Real Santa so you never have to trust the stranger.
 
-1. **List** a gift with a photo. AI on AWS (Amazon Rekognition) reads the photo and suggests names to tap, a category and a condition. The suggestions are labelled as AI and can be wrong, so you stay in control.
-2. **Ask** for someone's gift. The owner picks one of your gifts in return, gives theirs free, or says no. You can say no to an offer and they can offer something else.
-3. **Both pay a refundable deposit** worth the gift they receive. It is what stops anyone keeping a gift without sending theirs.
-4. **One courier collects both parcels.** Each sender uploads a photo of the packed gift; Amazon Rekognition compares it with the listing photo and tells the receiver whether it looks like the same thing, before the parcel arrives. Addresses go only to the courier: the other person sees a PIN code, never your address.
-5. **Open it and check.** Both fine: the swap completes and deposits come back. Wrong item: you report it, both parcels go back, and the cheater's deposit pays for the returns and the rest goes to you.
+## How a swap works
 
-Every step updates live on both people's screens and by email. Nothing is picked up until both sides have paid, and until then either side can cancel for a full refund.
+You list a gift with a photo. Someone asks for it. You pick one of their gifts in return, give yours away free, or say no.
+
+If you both agree, each of you pays a deposit worth the gift you will receive. So if you are getting a ₹1,500 cooker, you put down ₹1,500. Send the wrong thing, or keep theirs and send nothing, and your deposit pays them back.
+
+Then one courier collects both parcels. Before sending, each person photographs the packed gift. Amazon Rekognition compares that photo with the listing and tells the receiver if it looks like the same thing, before the parcel arrives. The other person sees your PIN code, never your address.
+
+You open the box. If it matches, you tap "It matches" and both deposits come back. If it doesn't, you report it, both parcels go back, and the other person's deposit covers the return shipping. Whatever is left goes to you.
+
+I tested that last case with my own two accounts. One account reported "this is not that". Both parcels were sent back, and the other account's ₹500 deposit paid two return shipments plus the first account's shipping. The ₹203 left over went to the person who was wronged.
 
 ## How it is built
 
-A React (Vite) single-page app on **AWS Amplify Hosting**, with an **AWS Amplify Gen 2** backend written in TypeScript. Every push to `main` runs the tests, deploys the backend and the site (31 production builds during the event). Everything runs in **Mumbai (ap-south-1)**.
+The site is React on **AWS Amplify Hosting**. The backend is **AWS Amplify Gen 2**, written in TypeScript, in the Mumbai region. Every push to `main` runs 76 automated tests, then deploys the backend and the site. A failing test stops the release. The site went live in 31 builds over the four days.
 
-The core rule of the design: **the browser never decides anything about a swap.** Every change goes through one swap server (AWS Lambda) as an AppSync mutation. It checks who is calling, which step the swap is at, and which fields that person may change, then writes conditionally on the swap's revision so two taps or two tabs can never both win. Prices, deposits and refunds are computed on the server.
+The one rule I held to: **the browser never decides anything about a swap.** Every step goes through one server function on AWS Lambda. It checks who is calling, what stage the swap is at, and what that person is allowed to change. Then it saves the change only if nobody else changed the swap in the meantime. Two taps, or two tabs, can never both win. Prices, deposits and refunds are all worked out on the server.
 
 ## Where AWS fits
 
-| Service | What it does here |
+| Service | Its job in The Real Santa |
 | --- | --- |
-| **Amplify Hosting + Amplify Gen 2** | Builds, tests and deploys the site and backend on every push. |
-| **Amazon Cognito** | Email + password with emailed codes, Google sign-in, and a guest identity pool so visitors can browse and ask Santa without an account. |
-| **AWS AppSync (GraphQL)** | The API, with real-time subscriptions: a request, an offer or a courier step reaches the other person instantly. |
-| **Amazon DynamoDB** | Profiles (owner-only), gifts (readable by signed-in users) and swap requests (readable by exactly the two people, written only by the swap server). |
-| **AWS Lambda** | The swap server, a stand-in courier company, the photo lookup and the Chat with Santa agent. |
-| **Amazon API Gateway + Secrets Manager + SSM** | A rate-limited webhook where the courier reports each step, signed with HMAC and only valid for an hour. |
-| **Amazon EventBridge** | A 5-minute sweep that books paid pickups, finishes swaps whose check window passed and sends refunds that are due. |
-| **Amazon S3** | Gift and packing photos, each user writing only their own folder, shown through short-lived signed links. |
-| **Amazon Rekognition** (+ Textract) | Names the gift from its photo (suggestions you tap), reads brand and size off the box, refuses unsafe photos, and compares the packing photo with the listing. |
-| **Amazon Bedrock** (Nova 2 Lite) | Built and deployed for photo pricing and for a RAG answer in Chat with Santa; waiting on account access (see below). |
-| **Amazon SES** | Swap emails: a new request, an offer, a yes, a parcel delivered, a problem reported, a swap done. |
-| **CloudWatch + SNS + SQS** | Alarms on every function and the webhook, emailed to the team; failed sweeps land in a dead-letter queue. |
+| **Amplify Hosting + Amplify Gen 2** | Builds, tests and deploys the site and backend on every push |
+| **Amazon Cognito** | Sign-up with emailed codes, Google sign-in, and guest access for browsing |
+| **AWS AppSync** | The API. Its live updates show a request, an offer or a courier step on the other person's screen at once |
+| **Amazon DynamoDB** | Profiles (only you can read yours), gifts, and swaps (only the two people involved can read them, and only the server writes them) |
+| **AWS Lambda** | The swap server, a stand-in courier company, the photo reader and the Chat with Santa helper |
+| **Amazon API Gateway, Secrets Manager, SSM** | The address where the courier reports each step. Every report is signed and expires after an hour |
+| **Amazon EventBridge** | Every 5 minutes: books paid pickups, closes swaps whose check time ran out, sends refunds that are due |
+| **Amazon S3** | Gift and packing photos. You can only upload to your own folder; others see them through links that expire |
+| **Amazon Rekognition** | Suggests a name for your gift from its photo, reads the brand off the box, blocks unsafe photos, and compares packing photos with listings |
+| **Amazon Bedrock** | Built for price lookup and AI chat answers, but this new account is still waiting for access |
+| **Amazon SES** | Emails each person when their swap changes: a new request, an offer, a delivery, a problem |
+| **CloudWatch, SNS, SQS** | Alarms on every function, emailed to me. During testing one fired within 5 minutes of three refused requests |
 
-## Trust and safety
+## What I tested, and what broke
 
-- Deposits are fixed when the swap is agreed and capped; refunds are claimed with a conditional write so they can never be paid twice.
-- The courier webhook is signed, time-limited and replay-proof; each courier step counts once.
-- Photos are moderated; other users see only your first name and PIN code.
-- The site sends security headers (HSTS, no framing, nosniff), and production login accepts only the live site as a callback.
+Automated tests cover the swap rules, the money, the courier steps, photo naming and the chat. On top of that I had separate AI reviewers do two full click-through passes with real test accounts, a security review, a design review and a speed check. They found about 20 problems. I fixed them and ran the passes again.
 
-## How it was tested
+Then I had Claude Code drive two browsers through every path on the live site, as a judge would, signed in as my two real accounts: a full swap to the end, a free giveaway, saying no and offering something else, asking again, withdrawing, and cancelling after a yes.
 
-- **76 automated tests** (swap rules, money, courier steps, photo naming, chat retrieval) run before every deploy; a failing test stops the release.
-- **Two click-through QA passes** with real test accounts covered every button and flow, then a **security review**, a **UI/UX review** and a **performance audit**; about 20 bugs were found and fixed.
-- A final **judge-style run** on the live site with two real accounts (one Google, one email) went through a full swap to done, a giveaway, say no and re-offer, ask again, withdraw, cancel after yes, and a problem with returns. It found 4 more issues, all fixed before submission. One of them only appeared with a Google login: the server compared account ids while Amplify stores a Google user's username, so it is now matched by both.
+That run caught a bug no automated test had. My Google account could not act on its own swap. The server said "That request is not yours." Amplify saves a Google user under their username, `google_117…`, while the server was comparing account ids, which only match for email accounts. The server now checks both. The same run found three smaller issues: you could not ask for a gift again after a failed swap, Rekognition offered "Maroon" as a gift name, and two buttons had confusing labels. All four were fixed before I submitted.
 
-**Testing two accounts yourself:** use one normal window and one incognito window (or two different browsers). Tabs in the same browser share one login, so a second account in another tab signs the first one out; the app reloads such a tab so it never acts as the wrong account.
+**To try two accounts at once,** use one normal window and one incognito window, or two different browsers. Tabs in the same browser share one login.
 
-## AI coding tools used
+## AI coding tools I used
 
-- **Claude Code** (Anthropic) wrote and refactored most of the code with me: the Amplify backend, the swap server, the React app and the tests. I directed every feature, decision and design rule, and checked the results in the browser.
-- **Claude Code subagents** ran the QA passes, the security review, the UI/UX review and the performance audit in parallel, each reporting findings that were then fixed and re-tested.
-- **graphify** kept a knowledge graph of the codebase so the AI could find code without re-reading every file.
-- **AWS PartyRock** was tried for a "Swap Helper" app and then removed: sending people off the site didn't fit the flow.
+**Claude Code** wrote most of the code with me: the Amplify backend, the swap server, the React app and the tests. I chose the features, set the rules (like the deposit and the one-courier handover), checked every change in the browser, and decided what to fix.
 
-## Honest notes
+**Claude Code subagents** ran the click-through tests, the security review, the design review and the speed check in parallel. Each one reported what it found, and I fixed and re-tested.
 
-- **Money is a stand-in.** The checkout is a clearly labelled demo of Razorpay; no real money moves. Real Razorpay calls are written and run with test keys.
-- **The courier is a stand-in** that moves a step every 15 seconds; add `?demo` to the address to try a missed pickup or nobody home.
-- **Bedrock is blocked on this new AWS account** ("Operation not allowed", support case open), so Rekognition does the photo work and Chat with Santa answers from the FAQ directly.
-- **SES is in sandbox mode**, so swap emails reach only verified addresses; everyone else sees the same updates live in the app.
-- The 12 gifts from Ananya, Rohan and others are sample people who answer on their own, so one person can try a whole swap.
+**graphify** kept a map of the codebase, so the AI could find the right file without rereading the whole project.
 
-## What's next
+I also tried **AWS PartyRock** for a swap ideas helper. It sent people off the site in the middle of listing a gift, so I took it out.
 
-Real payments and payouts with escrow rules, a real courier API, Bedrock pricing once access lands, SES production access with our own domain, and matching that understands meaning, not just words.
+## What is not real yet
+
+The checkout is a demo of Razorpay, clearly labelled. No real money moves.
+
+The courier is a stand-in that moves one step every 15 seconds. Add `?demo` to the address to try a missed pickup.
+
+Bedrock is blocked on this new AWS account (a support case is open), so Rekognition reads the photos and Chat with Santa answers straight from the FAQ.
+
+SES is in sandbox mode, so swap emails only reach verified addresses. Everyone sees the same updates live in the app.
+
+The 12 gifts from Ananya, Rohan and the others belong to sample people who answer on their own, so one person can try a whole swap.
+
+## Next
+
+Real payments with held deposits, a real courier, Bedrock prices once access comes through, and email from our own domain.
+
+The other person can be a total stranger. Their deposit is what keeps them honest.
