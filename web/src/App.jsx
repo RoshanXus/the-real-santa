@@ -7,7 +7,7 @@ import { CATEGORIES, CONDITIONS, items as sampleItems, users } from './data';
 import { communityActivity, findSwaps, wants as wantsItem } from './match';
 import { edgeFill, shrink } from './image';
 import {
-  approx, CHECK_MS, couriersFor, depositFor, DOOR_STEPS, journey, moneyFinal, owed, parseShip, payerOf, pickupDays, quote, settle, shippingRule, SIZES, SLOTS, trackingId,
+  approx, CHECK_MS, couriersFor, depositFor, DOOR_STEPS, journey, moneyFinal, owed, parseShip, payerOf, pickupDays, quote, requestOver, settle, shippingRule, SIZES, SLOTS, trackingId,
 } from './shipping';
 import { Closed, pay } from './pay';
 import MoneyGuide, { openGuide } from './MoneyGuide';
@@ -445,7 +445,8 @@ export default function App() {
     .catch((e) => { if (e instanceof Closed) say(e.message); else staleOr(e) || setSyncError(`Payment didn't go through: ${e.message}`); });
   const savePlace = (p) => { setPlace(p); return saveAddress(stateId, p).catch((e) => setSyncError(`Address not saved: ${e.message}`)); };
   const dropAsk = (a) => deleteAsk(a.id).catch((e) => setSyncError(`Couldn't remove that request: ${e.message}`));
-  const myAsks = new Map(asks.filter((a) => a.asker === me).map((a) => [a.giftId, a]));
+  // Your open request per gift: an ended one (no, cancelled, failed) lets you ask again.
+  const myAsks = new Map(asks.filter((a) => a.asker === me && !requestOver(a)).map((a) => [a.giftId, a]));
   // Once a sent ask shows up in the list, the list speaks for it.
   useEffect(() => {
     if ([...sending].some((id) => myAsks.has(id))) setSending((s) => new Set([...s].filter((id) => !myAsks.has(id))));

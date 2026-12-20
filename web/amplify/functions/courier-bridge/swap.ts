@@ -1,5 +1,5 @@
 // @ts-ignore -- plain JS shared with the app: the server judges a request with the same rules the app shows
-import { approx, CHECK_MS, couriersFor, journey, moneyFinal, owed, PICKUP_COURIERS, quote, settle, shippingRule, SIZES, SLOTS, trackingId } from '../../../src/shipping.js';
+import { approx, CHECK_MS, couriersFor, journey, moneyFinal, owed, PICKUP_COURIERS, quote, requestOver, settle, shippingRule, SIZES, SLOTS, trackingId } from '../../../src/shipping.js';
 import { checkProof, proofExists } from './proof-check.ts';
 import { change, client, giftsOf, heldElsewhere, isMe, legsOf, now, other, parse, profileOf, releaseGifts, sideOf, subOf, takeGifts, type Side } from './store.ts';
 
@@ -28,9 +28,15 @@ export async function askFor(giftId: string, note: string | null | undefined, su
   // One request per person per gift. The id is made from both, so a double tap (or a second tab, or the dialog
   // reopening after login before your requests have loaded) can't create a second one: DynamoDB refuses an id that
   // already exists, and we hand back the request you already have.
-  const id = `${giftId}.${sub}`;
-  const { data: had } = await client.models.Ask.get({ id });
-  if (had) return had.id;
+  // After an ended request (no, cancelled, failed), asking again takes the next free id: .2, .3, ...
+  let id = `${giftId}.${sub}`;
+  for (let n = 2; ; n++) {
+    const { data: had } = await client.models.Ask.get({ id });
+    if (!had) break;
+    if (!requestOver(had)) return had.id;
+    if (n > 20) fail('Too many requests for this gift.');
+    id = `${giftId}.${sub}.${n}`;
+  }
   const { data, errors } = await client.models.Ask.create({
     id, giftId, giftTitle: g!.title, giftOwner: owner!, ownerName: g!.ownerName, giftKind: g!.kind ?? 'physical',
     asker: me.owner, askerName: me.name ?? null, askerCity: me.city ?? null, note: clip(note, 300) || null,

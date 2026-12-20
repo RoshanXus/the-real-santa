@@ -12,8 +12,8 @@
     "semantic_hash": "adbb227e72a163ea4f21372147d81a37"
   },
   "web/package.json": {
-    "mtime": 1797751065.45682,
-    "seen": 1797755248.426102,
+    "mtime": 1797773681.8609376,
+    "seen": 1797773697.5017922,
     "ast_hash": "13ff30a7e056423e58ac47560eb84c42",
     "semantic_hash": ""
   },
@@ -180,9 +180,9 @@
     "semantic_hash": ""
   },
   "web/amplify/functions/courier-bridge/handler.ts": {
-    "mtime": 1797761994.252131,
-    "seen": 1797762013.2323103,
-    "ast_hash": "4102b1202073ef834b74c468519e11f7",
+    "mtime": 1797773665.5285933,
+    "seen": 1797773697.5017922,
+    "ast_hash": "2a857ec96d38a07067025b9d8d195d39",
     "semantic_hash": ""
   },
   "web/amplify/functions/courier-bridge/resource.ts": {
@@ -192,15 +192,15 @@
     "semantic_hash": ""
   },
   "web/amplify/functions/courier-bridge/store.ts": {
-    "mtime": 1797749499.107639,
-    "seen": 1797750513.496199,
-    "ast_hash": "177fbd2b4eca676d94102e3a598c425d",
+    "mtime": 1797773670.9567773,
+    "seen": 1797773697.5017922,
+    "ast_hash": "dc834923ac21f010e7a2bee7bd084af1",
     "semantic_hash": ""
   },
   "web/amplify/functions/courier-bridge/swap.ts": {
-    "mtime": 1797773088.7836602,
-    "seen": 1797773120.0328658,
-    "ast_hash": "91c8f657e43389306e00bec2b6ac2f05",
+    "mtime": 1797773671.025955,
+    "seen": 1797773697.5017922,
+    "ast_hash": "08b4bf187aa6404c4c66627cba5a1c73",
     "semantic_hash": ""
   },
   "web/amplify/functions/courier-mock/handler.ts": {
@@ -420,9 +420,9 @@
     "semantic_hash": ""
   },
   "web/amplify/functions/courier-bridge/shape.ts": {
-    "mtime": 1797749499.1047103,
-    "seen": 1797750513.496199,
-    "ast_hash": "412517b12c732a3b5b6b04e7d686a46a",
+    "mtime": 1797773665.5275927,
+    "seen": 1797773697.5017922,
+    "ast_hash": "dd537ef7a74c757070c6f4a81d4e9b5d",
     "semantic_hash": ""
   },
   "web/amplify/tests/proof-check.test.ts": {
@@ -465,6 +465,12 @@
     "mtime": 1797763530.1490896,
     "seen": 1797765414.606857,
     "ast_hash": "3011fbed4f65e8f3fa41a4427a91aff8",
+    "semantic_hash": ""
+  },
+  "web/amplify/tests/identity.test.ts": {
+    "mtime": 1797773681.810923,
+    "seen": 1797773697.5017922,
+    "ast_hash": "de02e06117bd0f746ea7ff71902dfdd9",
     "semantic_hash": ""
   },
   "web/package-lock.json": {

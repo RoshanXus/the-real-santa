@@ -1,6 +1,6 @@
 {
   "0": "The Real Santa design spec",
-  "1": "web/package.json",
+  "1": "devDependencies",
   "2": "App",
   "3": "cloud.js",
   "4": "MoneyGuide.jsx",
@@ -15,10 +15,19 @@
   "15": "SendStep",
   "16": "courier-mock/handler.ts",
   "17": "ListGift",
-  "18": "App.jsx",
+  "18": "CloudAuth",
   "19": "retrieve.ts",
   "20": "gift-scout/handler.ts",
   "21": "pay.js",
-  "22": "Thumb",
-  "24": "applications"
+  "22": "shipping.js",
+  "23": "dependencies",
+  "24": "applications",
+  "25": "web/package.json",
+  "26": "scripts",
+  "27": "vite",
+  "28": "aws-cdk-lib",
+  "29": "@aws-sdk/client-textract",
+  "30": "constructs",
+  "31": "esbuild",
+  "32": "tsx"
 }

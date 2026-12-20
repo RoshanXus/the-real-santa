@@ -256,3 +256,12 @@ export function owed(lines) {
   const sum = (k) => lines.filter((l) => l.kind === k).reduce((t, l) => t + l.amount, 0);
   return { refund: Math.max(0, sum('back') + sum('charge')), payout: sum('them') };
 }
+
+// A request that has ended: said no, called off, finished, or failed and sent back. Asking for the same gift again
+// then starts a fresh request, instead of finding the old one and showing "Asked" forever.
+export function requestOver(a) {
+  if (['cancelled', 'declined', 'done'].includes(a.status)) return true;
+  const leg = (from, kind) => ({ from, to: from === 'owner' ? 'asker' : 'owner', kind: kind ?? 'physical', digital: kind === 'digital' });
+  const legs = [leg('owner', a.giftKind), ...(a.offerId && a.status !== 'given' ? [leg('asker', a.offerKind)] : [])];
+  return ['done', 'pickup-failed', 'refused', 'cancelled'].includes(journey(a, legs).phase);
+}

@@ -189,3 +189,11 @@ test('a code needs no courier: its receiver says whether it works', () => {
   assert.equal(journey(a, legs).phase, 'door');
   assert.equal(journey({ ...a, askerGot: 'ok' }, legs).phase, 'done');
 });
+
+test('a failed or ended request lets the person ask again; an open one does not', async () => {
+  const { requestOver } = await import('./shipping.js');
+  assert.equal(requestOver({ status: 'cancelled' }), true);
+  assert.equal(requestOver({ status: 'declined' }), true);
+  assert.equal(requestOver({ status: 'sent' }), false);
+  assert.equal(requestOver({ status: 'proposed', offerId: 'x' }), false);
+});
