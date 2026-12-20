@@ -174,9 +174,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797770462.6638975,
-    "seen": 1797770511.4695494,
-    "ast_hash": "57e1f1f8024ebc24f667e88dc10afd92",
+    "mtime": 1797779614.6731298,
+    "seen": 1797779625.1212237,
+    "ast_hash": "c01f35585f7c29d1d0a34db787467ffc",
     "semantic_hash": ""
   },
   "web/amplify/functions/courier-bridge/handler.ts": {
@@ -471,6 +471,12 @@
     "mtime": 1797773681.810923,
     "seen": 1797773697.5017922,
     "ast_hash": "de02e06117bd0f746ea7ff71902dfdd9",
+    "semantic_hash": ""
+  },
+  "docs/WRITEUP.md": {
+    "mtime": 1797779605.9393494,
+    "seen": 1797779625.1212237,
+    "ast_hash": "e8d140c60184bc21848cbd08526628ec",
     "semantic_hash": ""
   },
   "web/package-lock.json": {

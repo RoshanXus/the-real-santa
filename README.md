@@ -215,7 +215,9 @@ web/
   src/HeroScene.jsx  the WebGL hero
   amplify/           the AWS backend (auth, data, storage, functions)
 amplify.yml          the Amplify Hosting build
+customHttp.yml       security and cache headers for the hosted site
 DESIGN.md            design system and rules
+docs/                writeup, submission notes, video script, plan, design reference
 tools/               image clean-up scripts for the art
 ```
 

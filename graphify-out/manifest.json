@@ -83,18 +83,6 @@
     "ast_hash": "63c31bf41c7962b47a2cc4a9288c09d2",
     "semantic_hash": ""
   },
-  "PLAN.md": {
-    "mtime": 1797572653.9033635,
-    "seen": 1797589346.7134142,
-    "ast_hash": "a0806f2ab449ef315cc1b2860ba478f6",
-    "semantic_hash": ""
-  },
-  "Winter pixel-snow website design reference sheet.md": {
-    "mtime": 1797483734.7668743,
-    "seen": 1797499427.6787827,
-    "ast_hash": "534e44decd09bd8138f6f84cd6e2e8a2",
-    "semantic_hash": "534e44decd09bd8138f6f84cd6e2e8a2"
-  },
   "web/index.html": {
     "mtime": 1797485954.7951539,
     "seen": 1797499427.6787827,
@@ -174,9 +162,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797779614.6731298,
-    "seen": 1797779625.1212237,
-    "ast_hash": "c01f35585f7c29d1d0a34db787467ffc",
+    "mtime": 1797788995.0217533,
+    "seen": 1797789002.0844362,
+    "ast_hash": "1ff22b8cec3edc9f290220a02e0cfc0e",
     "semantic_hash": ""
   },
   "web/amplify/functions/courier-bridge/handler.ts": {
@@ -474,9 +462,33 @@
     "semantic_hash": ""
   },
   "docs/WRITEUP.md": {
-    "mtime": 1797779605.9393494,
-    "seen": 1797779625.1212237,
-    "ast_hash": "e8d140c60184bc21848cbd08526628ec",
+    "mtime": 1797788587.8399687,
+    "seen": 1797789002.0844362,
+    "ast_hash": "dd45d74d719c5361924572de4df2c1df",
+    "semantic_hash": ""
+  },
+  "docs/PLAN.md": {
+    "mtime": 1797572653.9033635,
+    "seen": 1797789002.0844362,
+    "ast_hash": "a0806f2ab449ef315cc1b2860ba478f6",
+    "semantic_hash": ""
+  },
+  "docs/SUBMISSION.md": {
+    "mtime": 1797788587.8399687,
+    "seen": 1797789002.0844362,
+    "ast_hash": "d30e1fdced9cbd6e94a8a4a91c9169a4",
+    "semantic_hash": ""
+  },
+  "docs/VIDEO_SCRIPT.md": {
+    "mtime": 1797783846.9647026,
+    "seen": 1797789002.0844362,
+    "ast_hash": "7095ca35613c648d02d3d85d2311f517",
+    "semantic_hash": ""
+  },
+  "docs/design-reference-sheet.md": {
+    "mtime": 1797483734.7668743,
+    "seen": 1797789002.0844362,
+    "ast_hash": "534e44decd09bd8138f6f84cd6e2e8a2",
     "semantic_hash": ""
   },
   "web/package-lock.json": {
