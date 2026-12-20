@@ -1,7 +1,7 @@
 # Graph Report - aws hackathon  (2026-12-20)
 
 ## Corpus Check
-- 73 files · ~81,778 words
+- 73 files · ~81,849 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 3 file(s) not represented in the graph (top: (none) 3)
 
@@ -11,7 +11,7 @@
 - Token cost: 90,190 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `1c152908`
+- Built from commit: `1b62927f`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 

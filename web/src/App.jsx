@@ -1161,7 +1161,8 @@ function AskLists({ asks, me, myCity, place, savePlace, mine, itemById, communit
       case 'done': return <span className="ask-done"><PackageCheck size={16} /> {a.offerId ? 'Swap complete' : 'Received'}. Both sides confirmed.</span>;
       case 'rejected': return <span>You said no to their offer. {name} may suggest something else.</span>;
       case 'given': return <span className="ask-done"><Gift size={16} /> {name} is giving it to you free!</span>;
-      case 'declined': return <span>{name} can't give this one away.</span>;
+      // "Give away" only fits a free gift; a swap request was simply turned down.
+      case 'declined': return <span>{giftOf(a.giftId, a.giftTitle)?.giveaway ? `${name} can't give this one away.` : `${name} said no to this request. You can ask again later.`}</span>;
       case 'cancelled': return <span>Cancelled before pickup.</span>;
       default: return null;
     }
@@ -1900,7 +1901,7 @@ function PickDialog({ ask, gifts, onPick, onClose }) {
                 <strong>{g.title}</strong>
                 <ItemMeta it={g} />
               </div>
-              <button type="button" className="btn primary sm" onClick={() => { onPick(g); ref.current.close(); }}>Ask for this</button>
+              <button type="button" className="btn primary sm" onClick={() => { onPick(g); ref.current.close(); }}>Swap for this</button>
             </li>
           ))}
         </ul>
