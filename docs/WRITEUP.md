@@ -32,6 +32,17 @@ The site is React on **AWS Amplify Hosting**. The backend is **AWS Amplify Gen 2
 
 The one rule I held to: **the browser never decides anything about a swap.** Every step goes through one server function on AWS Lambda. It checks who is calling, what stage the swap is at, and what that person is allowed to change. Then it saves the change only if nobody else changed the swap in the meantime. Two taps, or two tabs, can never both win. Prices, deposits and refunds are all worked out on the server.
 
+## How it talks to the courier
+
+A courier company works through two calls: you **book** a pickup, and they **report back** as the parcel moves. The Real Santa does both, the same way a real courier API would.
+
+- **Booking.** When both people have paid, the swap server books one pickup for both parcels. It reads each person's address from their private profile and sends it only to the courier, so neither person ever sees the other's address. Each booking gets a signed pickup id and a tracking number.
+- **Reporting back.** The courier sends every step (picked up, at the hub, in transit, out for delivery, at the door, delivered) to one webhook address on **Amazon API Gateway**. Every report is signed with a secret kept in **AWS Secrets Manager**, and expires after an hour, so nobody can fake or replay a delivery. Each step counts only once, even if it arrives twice or late.
+- **Live on both screens.** The swap server writes each step through **AppSync**, so both people watch the parcel move in real time, and **SES** emails them when it is delivered.
+- **When something goes wrong.** If a booking fails, the 5-minute **EventBridge** sweep tries again. A missed pickup or "nobody home" follows the rules above. If the courier re-weighs a parcel and charges extra, the sender pays it, with a cap so a mistake can't drain anyone's deposit.
+
+For the hackathon the courier itself is a stand-in: a separate Lambda that behaves like a courier company and calls our webhook every 15 seconds. Add `?demo` to the address to make it miss a pickup or find nobody home. To go live, a real courier aggregator such as Shiprocket or Delhivery plugs into the same two calls. Their booking API replaces the stand-in, and their tracking webhook points at the address we already run.
+
 ## Where AWS fits
 
 | Service | Its job in The Real Santa |
