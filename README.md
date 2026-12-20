@@ -2,7 +2,7 @@
 
 **Swap the gifts you won't use for ones you will. We match by who'll use it, not by price.**
 
-**Live: https://main.d36xtlg4z8wfey.amplifyapp.com** · [How it works](https://main.d36xtlg4z8wfey.amplifyapp.com/how.html) · [FAQ](https://main.d36xtlg4z8wfey.amplifyapp.com/faq.html)
+**Live: https://main.d36xtlg4z8wfey.amplifyapp.com** · [How it works](https://main.d36xtlg4z8wfey.amplifyapp.com/how.html) · [FAQ](https://main.d36xtlg4z8wfey.amplifyapp.com/faq.html) · [Writeup](docs/WRITEUP.md)
 
 After the office Secret Santa, Christmas and New Year (and Diwali and wedding season before them), people end up with three pressure cookers and five dinner sets. The Real Santa lets them swap those gifts with someone who will actually use them, or give them away free.
 
