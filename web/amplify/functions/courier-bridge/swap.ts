@@ -8,6 +8,13 @@ import { change, client, giftsOf, heldElsewhere, legsOf, now, other, parse, prof
 
 const fail = (message: string): never => { throw new Error(message); };
 const clip = (s: unknown, n: number) => String(s ?? '').trim().slice(0, n);
+// Which side the caller is on. Not a party: logged with ids only (no names or emails), enough to tell which account
+// a stale tab was really signed in as.
+const partyOf = (a: any, sub: string | null) => {
+  const side = sideOf(a, sub);
+  if (!side) { console.warn('not a party', a.id, 'asker', subOf(a.asker), 'owner', subOf(a.giftOwner), 'caller', sub); fail('That request is not yours.'); }
+  return side!;
+};
 
 // Ask for someone's gift. Who you are, your name and city, and the gift's details come from the server, not the app.
 export async function askFor(giftId: string, note: string | null | undefined, sub: string | null) {
@@ -41,7 +48,7 @@ export async function askFor(giftId: string, note: string | null | undefined, su
 export async function removeAsk(askId: string, sub: string | null) {
   const { data: a } = await client.models.Ask.get({ id: askId });
   if (!a) return null;
-  const side = sideOf(a, sub) ?? fail('That request is not yours.');
+  const side = partyOf(a, sub);
   const allowed = side === 'owner' ? ['declined', 'cancelled'] : ['sent', 'seen', 'rejected', 'declined', 'cancelled'];
   if (!allowed.includes(a.status)) fail("This request can't be removed now.");
   await client.models.Ask.delete({ id: askId });
@@ -203,13 +210,13 @@ export async function updateSwap(askId: string, fieldsJson: string, sub: string 
   if (promising) {
     const { data: a } = await client.models.Ask.get({ id: askId });
     if (!a) fail('No such request.');
-    sideOf(a, sub) ?? fail('That request is not yours.');
+    partyOf(a, sub);
     for (const id of giftsOf(a, asked.status)) if (await heldElsewhere(id, askId)) fail('That gift was just promised to someone else.');
     gifts = await takeGifts(giftsOf(a, asked.status), askId);
   }
   try {
     const written = await change(askId, async (a) => {
-      const side = sideOf(a, sub) ?? fail('That request is not yours.');
+      const side = partyOf(a, sub);
       return judge(a, side, { ...asked });
     });
     if (asked.status === 'cancelled') await releaseGifts(giftsOf(written), askId);

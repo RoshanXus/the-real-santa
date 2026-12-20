@@ -423,18 +423,26 @@ export default function App() {
   // One change per request at a time: a double tap on "Accept swap" sent it twice, and the second, refused by the
   // server (it was already accepted), showed a stale error. A tap while one is on its way is ignored.
   const answering = useRef(new Set());
+  // "Not yours" means this page is showing another account's requests (another tab signed in as someone else, or an
+  // old page). Say so, then reload to show the account that is really signed in.
+  const staleOr = (e) => {
+    if (!/not yours/i.test(e?.message ?? '')) return false;
+    setSyncError('This page was out of date: you may be signed in as someone else in another tab. Reloading…');
+    setTimeout(() => location.reload(), 2000);
+    return true;
+  };
   const answer = (a, fields, text) => {
     if (answering.current.has(a.id)) return Promise.resolve(false);
     answering.current.add(a.id);
     return updateAsk(a.id, fields)
       .then(() => { setSyncError(''); if (text) say(text); return true; }) // a retry that works clears the last failure
-      .catch((e) => { setSyncError(`That didn't go through: ${e.message}`); return false; })
+      .catch((e) => { staleOr(e) || setSyncError(`That didn't go through: ${e.message}`); return false; })
       .finally(() => answering.current.delete(a.id));
   };
   // Pay through the payment gateway's checkout; the server confirms it with the gateway before anything moves on.
   const payFor = (a, field, text) => pay(a.id, field, { name: account?.name, email: user?.signInDetails?.loginId ?? who.email })
     .then((r) => { setSyncError(''); say(r === 'paid' ? text : 'Payment received. It is being confirmed: this updates by itself.'); })
-    .catch((e) => { if (e instanceof Closed) say(e.message); else setSyncError(`Payment didn't go through: ${e.message}`); });
+    .catch((e) => { if (e instanceof Closed) say(e.message); else staleOr(e) || setSyncError(`Payment didn't go through: ${e.message}`); });
   const savePlace = (p) => { setPlace(p); return saveAddress(stateId, p).catch((e) => setSyncError(`Address not saved: ${e.message}`)); };
   const dropAsk = (a) => deleteAsk(a.id).catch((e) => setSyncError(`Couldn't remove that request: ${e.message}`));
   const myAsks = new Map(asks.filter((a) => a.asker === me).map((a) => [a.giftId, a]));

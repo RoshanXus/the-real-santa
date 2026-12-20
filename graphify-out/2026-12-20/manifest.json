@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "web/src/App.jsx": {
-    "mtime": 1797771309.3918169,
-    "seen": 1797771342.062784,
-    "ast_hash": "60e6390666476d331b6d801e6abb475c",
+    "mtime": 1797772273.936374,
+    "seen": 1797772357.326081,
+    "ast_hash": "b4b811aafc12676a566021395294e2d1",
     "semantic_hash": ""
   },
   "web/src/HeroScene.jsx": {
@@ -66,9 +66,9 @@
     "semantic_hash": ""
   },
   "web/src/styles.css": {
-    "mtime": 1797771303.2587156,
-    "seen": 1797771342.062784,
-    "ast_hash": "c37f7435d2c58ea5496b57e95e2e0eff",
+    "mtime": 1797772273.9380145,
+    "seen": 1797772357.326081,
+    "ast_hash": "341bed5f095b61cb8ca41ecc1f77a50a",
     "semantic_hash": ""
   },
   "web/vite.config.js": {
@@ -330,15 +330,15 @@
     "semantic_hash": ""
   },
   "web/amplify/functions/gift-scout/handler.ts": {
-    "mtime": 1797749977.6181457,
-    "seen": 1797750513.496199,
-    "ast_hash": "ae823a4e6efb81486fdeade6b5d84d10",
+    "mtime": 1797772231.0502694,
+    "seen": 1797772357.326081,
+    "ast_hash": "53bf5321aba3cdc95337d67317a520dc",
     "semantic_hash": ""
   },
   "web/amplify/functions/gift-scout/naming.ts": {
-    "mtime": 1797771155.8978953,
-    "seen": 1797771178.3565347,
-    "ast_hash": "e4b2c5ba46aa9ba6f7d54b1062a8b05e",
+    "mtime": 1797772230.9825175,
+    "seen": 1797772357.326081,
+    "ast_hash": "808d8a88bbd31ae069ff3754ddf67218",
     "semantic_hash": ""
   },
   "web/amplify/functions/gift-scout/resource.ts": {
@@ -378,9 +378,9 @@
     "semantic_hash": ""
   },
   "web/amplify/tests/naming.test.ts": {
-    "mtime": 1797771142.7545214,
-    "seen": 1797771178.3565347,
-    "ast_hash": "93e5fc2339540c79c7931f8075d54c8f",
+    "mtime": 1797772330.5256705,
+    "seen": 1797772357.326081,
+    "ast_hash": "69c2a62136847c258d68ea44c8c76c4c",
     "semantic_hash": ""
   },
   "web/amplify/tests/retrieve.test.ts": {
